@@ -145,6 +145,8 @@ def image_size(data, ext):
                 i += 2 + struct.unpack(">H", data[i + 2:i + 4])[0]
         if ext == ".webp" and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
             chunk = data[12:16]
+            if (chunk == b"VP8X" and len(data) < 30) or (chunk == b"VP8 " and len(data) < 30) or (chunk == b"VP8L" and len(data) < 25):
+                return None
             if chunk == b"VP8X":
                 return 1 + int.from_bytes(data[24:27], "little"), 1 + int.from_bytes(data[27:30], "little")
             if chunk == b"VP8 ":
@@ -185,6 +187,12 @@ def load_media(root, src):
         if not clean:
             raise MediaError("bad-media", f"{src} is not a usable SVG: {'; '.join(problems)}.")
         root_el = ET.fromstring(clean)
+        for element in root_el.iter():  # inline CSS can overlay the page or fetch remote files: drop it, and any non-local url() in any case
+            for attr, value in list(element.attrib.items()):
+                if attr.split("}")[-1].lower() == "style" or re.search(r"url\(\s*['\"]?(?!#)", value, re.I):
+                    del element.attrib[attr]
+                    problems = problems + [f"attribute {attr.split('}')[-1]} is not allowed"]
+        clean = ET.tostring(root_el, encoding="unicode")
         width, height = _number(root_el.get("width")), _number(root_el.get("height"))
         box = (root_el.get("viewBox") or "").replace(",", " ").split()
         if len(box) == 4 and all(_number(v) is not None for v in box):
@@ -246,6 +254,8 @@ class Checker:
         if value is None:
             if required:
                 self.error("missing-field", f"{where}.{key}", f"required field is missing. Add {label}.")
+            elif key in parent:
+                self.error("bad-shape", f"{where}.{key}", f"must be {label} or left out, not null.")
             return None
         if not isinstance(value, kind) or (kind is str and not value.strip()):
             self.error("bad-shape", f"{where}.{key}", f"must be {label}{' and not blank' if kind is str else ''}, found {value!r:.60}.")

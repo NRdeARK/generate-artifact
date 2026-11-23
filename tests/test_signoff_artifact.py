@@ -307,6 +307,28 @@ class MediaTests(TmpCase):
         self.assertNotIn("foreignObject", page)
         self.assertNotIn("onclick", page)
 
+    def test_svg_style_and_remote_urls_are_stripped_in_any_case(self):
+        (self.tmp / "media" / "css.svg").write_text(
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="5" height="5" style="position:fixed;background-image:URL(https://attacker.example/p)"/>'
+            '<rect width="1" height="1" fill="URL(https://attacker.example/q)"/></svg>', encoding="utf-8")
+        data = self.set_shot(load(), "media/css.svg")
+        self.assertIn("svg-sanitized", self.tmp_codes(data, "warning"))
+        page = self.render(data)
+        self.assertNotIn("attacker.example", page)
+        self.assertNotIn("position:fixed", page)
+
+    def test_truncated_webp_is_rejected(self):
+        for tail in (b"VP8X", b"VP8L", b"VP8 "):
+            self.assertIsNone(so.image_size(b"RIFF" + bytes(4) + b"WEBP" + tail, ".webp"), tail)
+
+    def test_explicit_null_on_an_optional_list_is_an_error_not_a_crash(self):
+        data = load()
+        data["lenses"]["correctness"]["highlights"][0]["refs"] = None
+        data["work"]["scope_links"] = None
+        found = self.tmp_codes(data, "error")
+        self.assertEqual(found.count("bad-shape"), 2)
+        self.assertEqual(run("render", str(self.write(data)))[0], 1)
+
     def test_unusable_svg_is_an_error(self):
         for name, text in (("a.svg", "<html/>"), ("b.svg", "<!DOCTYPE svg [<!ENTITY x 'y'>]><svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1 1'/>"),
                            ("c.svg", "<svg xmlns='http://www.w3.org/2000/svg'><rect/></svg>")):

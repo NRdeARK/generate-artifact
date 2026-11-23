@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="{{lang}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{title}}</title>
+<style>
+{{theme_css}}
+{{base_css}}
+</style>
+<script>{{base_js}}</script>
+</head>
+<body class="standalone">
+<header class="top">
+  <div class="brand"><strong class="project">{{heading}}</strong><span class="standalone-sub">{{subtitle}}</span></div>
+  <nav class="standalone-links" aria-label="Related pages">{{links}}</nav>
+  <div class="lang" role="group" aria-label="Language"><button type="button" data-set-lang="en">EN</button><button type="button" data-set-lang="th">TH</button></div>
+</header>
+<main class="standalone-main">
+{{content}}
+</main>
+<footer>{{footer}}</footer>
+</body>
+</html>

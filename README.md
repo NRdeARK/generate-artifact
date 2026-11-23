@@ -13,7 +13,7 @@ It ships one skill (`solution-artifact`), HTML templates, a swappable theme (Ant
 - **Run modes.** *Step mode* is the default: one stage at a time (Intent, Tab 1..Tab 5), each validated, committed, rendered and published, then the agent stops until you approve in chat. Progress is kept in `docs/artifact/progress.json` (`{"mode": "step|auto", "approved": [...], "skipped": [...]}`, checked by `validate`: unknown or duplicate stages, out-of-order or data-less approvals), so a new session resumes at the next stage. Say "auto mode", "just do it" or "run all stages" to run every stage without pausing (each stage is still committed and published as a checkpoint). Approvals are their own commit (`approve <stage>`) and the publish record is its own commit (`record publish <stage>`); commits are never amended. There is no review mode.
 - **Thai on every publish.** Each stage translates only its new or stale strings (`i18n-diff`, Haiku translator) into `i18n/th.json` before the stage commit, so every published page has a complete EN/TH toggle; `validate` fails on `th-missing` / `th-stale` (`th-orphan` warns) otherwise. One approval per stage covers both languages. Saying "translate" re-checks all strings. **PDF export** takes `--lang en|th|both` (`both` writes `artifact-en.pdf` and `artifact-th.pdf`; Thai is refused while translations are missing); the agent asks which you want.
 - **Stricter Tab 4 checks.** New warnings: `uc-too-large`, `step-undeclared`, `step-not-in-diagram`, `step-flow-mismatch`, `infra-participant-missing`, `label-format`, `label-too-detailed`, `arrow-no-callsite`, `callsite-missing`, and `steps-missing` (a `code`/`mixed` UC must list `steps[]`, each with a real `call: "path:line"`).
-- **Fonts by adapter.** No font data is embedded. The Anthropic theme ships subset woff2 files (Source Serif 4, Inter, IBM Plex Sans Thai, Noto Serif Thai; SIL OFL, see `themes/fonts/OFL.txt`). `render --fonts google` (claude-ai adapter) loads them from Google Fonts; `render --fonts local` (default, local adapter) copies them to `build/fonts/`. Offline or blocked, or `index.html` without `fonts/`: system fonts. Theme `url()`s are checked (only `fonts/<file>.woff2` inside the theme or Google Fonts). `artifact_sync.py` stays stdlib-only.
+- **Fonts by adapter.** No font data is embedded. The Anthropic theme ships subset woff2 files (Source Serif 4, Inter, IBM Plex Sans Thai, Noto Serif Thai; SIL OFL, see `shared/themes/fonts/OFL.txt`). `render --fonts google` (claude-ai adapter) loads them from Google Fonts; `render --fonts local` (default, local adapter) copies them to `build/fonts/`. Offline or blocked, or `index.html` without `fonts/`: system fonts. Theme `url()`s are checked (only `fonts/<file>.woff2` inside the theme or Google Fonts). `artifact_sync.py` stays stdlib-only.
 
 ## Install
 
@@ -54,12 +54,15 @@ Tests: `python -m unittest discover tests` (the real-browser tests, `tests/brows
 ```
 .antigravity-plugin/      plugin.json (Antigravity native manifest)
 .claude-plugin/           plugin.json, marketplace.json (Claude Code manifest)
+shared/                   plugin-root core used by every skill (resolved via Path(__file__).resolve(); a missing shared/ is a clear DataError, exit 2)
+  artifact_core.py        JSON loading, Finding, safe_url, workspace-confined resolve_rel_path, sanitize_svg, load_theme, bi/ui/tx, i18n_diff, table_set, standalone page shell
+  themes/anthropic.css    design tokens incl. semantic verdict tokens --pass/--block/--inconclusive/--concern-{bg,bd,fg} (+ themes/fonts/)
+  templates/              _standalone.html, _parts.html, base.css, base.js (no colors, no fonts)
+  i18n/en.json, th.json   UI strings
 skills/solution-artifact/
   SKILL.md                router: intent vs solution, run modes, stage loop (EN + TH per stage), sharing warning
   intent.md, solution.md  the spec for each artifact
-  templates/              HTML structure + base.css/base.js (no colors, no fonts)
-  themes/anthropic.css    design tokens (swap for another theme)
-  i18n/en.json, th.json   UI strings
+  templates/              solution-only HTML: _base.html, print.html, intent.html, tab1..tab5.html
   adapters/               publish adapters: README.md (contract), claude-ai.md, local.md
   scripts/artifact_sync.py
   examples/sample-project/docs/artifact/   fixture ("Status Board")

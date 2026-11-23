@@ -117,7 +117,7 @@ def resolve_rel_path(root, rel):
         base = Path(root).resolve()
         target = (base / rel).resolve()
         target.relative_to(base)
-    except (ValueError, OSError):
+    except (ValueError, OSError, RuntimeError):  # RuntimeError: symlink loop on Python < 3.13
         return None
     return target
 

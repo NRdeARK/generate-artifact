@@ -2612,6 +2612,17 @@ class CoreHelperTests(unittest.TestCase):
             self.skipTest("symlinks not permitted here (inconclusive, not passed)")
         self.assertIsNone(core.resolve_rel_path(root, "link/secret.txt"))
 
+    def test_resolve_rel_path_returns_none_on_a_symlink_loop(self):
+        root = self.tmp / "ws"
+        root.mkdir()
+        with mock.patch.object(Path, "resolve", side_effect=[root, RuntimeError("Symlink loop")]):
+            self.assertIsNone(core.resolve_rel_path(root, "loop/file"))
+        try:
+            (root / "loop").symlink_to(root / "loop")
+        except (OSError, NotImplementedError):
+            return  # real loop not creatable here; the mocked RuntimeError above still ran
+        self.assertIsNone(core.resolve_rel_path(root, "loop/file"))
+
     def test_sanitize_svg_and_finding_live_in_the_core(self):
         clean, problems = core.sanitize_svg('<svg xmlns="http://www.w3.org/2000/svg"><script>x()</script><rect onclick="x()" width="1" height="1"/></svg>')
         self.assertNotIn("script", clean)

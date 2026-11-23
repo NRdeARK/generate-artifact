@@ -29,7 +29,7 @@ claude plugin install generate-artifact@generate-artifact
 ```
 
 ### Codex / Generic `.agents/skills`
-Clone the repo and symlink or copy `skills/solution-artifact` into `~/.agents/skills/solution-artifact` (or `~/.codex/skills/solution-artifact`).
+Clone the repo and **symlink** `skills/solution-artifact` into `~/.agents/skills/solution-artifact` (or `~/.codex/skills/solution-artifact`); the script resolves symlinks and finds the plugin-root `shared/` next to `skills/`. Do not copy `skills/solution-artifact` alone: without `shared/` every command exits 2 ("shared/ is missing"). To copy, keep the plugin layout (`skills/solution-artifact/` and `shared/` as siblings under one folder).
 
 Requires Python 3.9+ (stdlib only) and git. PDF export uses headless Edge or Chrome if found.
 

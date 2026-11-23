@@ -1,0 +1,187 @@
+{
+  "schema": "signoff/1",
+  "generated_at": "2026-11-23T09:00:00Z",
+  "work": {
+    "slug": "pdf-summary-update",
+    "title": "PDF summary: scanned pages",
+    "branch": "devbench/pdf-summary-update",
+    "verdict": "ready",
+    "repos": [
+      {
+        "name": "pdf-summary",
+        "branch": "devbench/pdf-summary-update",
+        "base_commit": "a1b2c3d",
+        "commits": [
+          {
+            "sha": "e4f5a6b",
+            "message": "feat: OCR scanned pages"
+          },
+          {
+            "sha": "f6a7b8c",
+            "message": "fix: keep page order for mixed PDFs"
+          }
+        ]
+      },
+      {
+        "name": "pdf-summary-docs",
+        "branch": "devbench/pdf-summary-update",
+        "base_commit": "0d1e2f3",
+        "commits": [
+          {
+            "sha": "9b8a7c6",
+            "message": "docs: describe scanned-page support"
+          }
+        ]
+      }
+    ],
+    "scope_links": [
+      {
+        "label": "Scope report",
+        "path_or_url": "SCOPE-REPORT-1.md"
+      },
+      {
+        "label": "Tracking page",
+        "path_or_url": "https://claude.ai/public/artifacts/example"
+      }
+    ]
+  },
+  "summary": {
+    "goal": "Handle scanned PDFs.",
+    "outcome": "Scanned pages are OCR'd and summarized; the basic text-PDF format is unchanged.",
+    "highlight": "One check could not run and is listed as inconclusive below; it is not counted as passed."
+  },
+  "use_cases": [
+    {
+      "id": "UC1",
+      "title": "Summarize a scanned PDF",
+      "summary": "OCR each scanned page, then summarize the text.",
+      "commits": [
+        "e4f5a6b"
+      ],
+      "tests": [
+        {
+          "name": "test_scanned_pdf",
+          "status": "pass",
+          "evidence": "unittest: 1 passed"
+        },
+        {
+          "name": "test_ocr_language_fallback",
+          "status": "pass",
+          "evidence": "unittest: 1 passed"
+        }
+      ],
+      "review_verdict": "ready"
+    },
+    {
+      "id": "UC2",
+      "title": "Summarize a mixed PDF",
+      "summary": "Text pages and scanned pages keep their original order.",
+      "commits": [
+        "f6a7b8c",
+        "9b8a7c6"
+      ],
+      "tests": [
+        {
+          "name": "test_mixed_order",
+          "status": "pass",
+          "evidence": "unittest: 1 passed"
+        },
+        {
+          "name": "test_large_scan_timing",
+          "status": "inconclusive",
+          "evidence": "No 500-page sample available on this machine."
+        }
+      ],
+      "review_verdict": "ready"
+    }
+  ],
+  "review_rounds": [
+    {
+      "round": 1,
+      "reviewer": {
+        "name": "sol",
+        "vendor": "openai",
+        "mode": "read-only"
+      },
+      "verdict": "changes-needed",
+      "report_ref": "REPORT-1.md",
+      "review_ref": "REVIEW-1.md",
+      "findings": [
+        {
+          "id": "F1",
+          "severity": "blocker",
+          "lens": "correctness",
+          "summary": "Mixed PDFs lose page order.",
+          "action": "fixed",
+          "evidence": "Failing test test_mixed_order reproduced it; fixed in f6a7b8c.",
+          "reason": "Pages were sorted by type, not by index."
+        },
+        {
+          "id": "F2",
+          "severity": "minor",
+          "lens": "quality",
+          "summary": "Docs do not mention scanned pages.",
+          "action": "fixed",
+          "evidence": "README had no OCR section; added in 9b8a7c6."
+        }
+      ]
+    },
+    {
+      "round": 2,
+      "reviewer": {
+        "name": "sol",
+        "vendor": "openai",
+        "mode": "read-only"
+      },
+      "verdict": "ready",
+      "report_ref": "REPORT-2.md",
+      "review_ref": "REVIEW-2.md",
+      "findings": []
+    }
+  ],
+  "lenses": {
+    "correctness": {
+      "status": "pass",
+      "evidence": "unittest: 4 passed, 1 inconclusive."
+    },
+    "quality": {
+      "status": "pass",
+      "evidence": "Review round 2: no findings."
+    },
+    "fit": {
+      "status": "pass",
+      "evidence": "Matches the scope report; the basic format is unchanged."
+    },
+    "experience": {
+      "status": "n/a",
+      "evidence": "No UI in this work; output is a text summary."
+    },
+    "responsibility": {
+      "status": "pass",
+      "evidence": "No secrets committed; OCR runs locally with no network calls."
+    }
+  },
+  "open_items": [
+    "Add a 500-page timing sample so the timing check can run."
+  ],
+  "inconclusive_checks": [
+    {
+      "check": "Large-scan timing (500 pages)",
+      "reason": "No sample file on this machine, so the check did not run."
+    }
+  ],
+  "out_of_scope": [
+    "Handwriting recognition"
+  ],
+  "skill_eval": {
+    "skill_name": "pdf-summary",
+    "mode": "update",
+    "reference": "pdf-summary@a1b2c3d",
+    "gate_verdict": "pass",
+    "arms": [
+      "reference",
+      "new"
+    ],
+    "results_link": "https://claude.ai/public/artifacts/example-eval"
+  }
+}

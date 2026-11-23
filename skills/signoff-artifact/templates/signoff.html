@@ -1,0 +1,95 @@
+<style>
+.so-card { background: var(--surface); border: 1px solid var(--border, #d9d6cc); border-radius: 8px; padding: 14px 16px; margin: 0 0 16px; }
+.so-card h2 { margin: 0 0 8px; font-size: 18px; }
+.so-card h3 { margin: 0 0 6px; font-size: 15px; }
+.so-meta { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; color: var(--fg-muted); margin: 6px 0; }
+.so-verdict { font-size: 16px; padding: 3px 12px; }
+.so-table { width: 100%; border-collapse: collapse; font-size: 14px; margin: 6px 0; }
+.so-table th, .so-table td { text-align: left; vertical-align: top; padding: 5px 8px; border-bottom: 1px solid var(--border, #d9d6cc); }
+.so-table th { font-size: 12px; color: var(--fg-muted); }
+.so-sha { font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
+.so-sev { font-size: 12px; font-weight: 600; border: 1px solid currentColor; border-radius: 4px; padding: 0 6px; }
+.so-inconclusive { background: var(--inconclusive-bg); color: var(--inconclusive-fg); border: 2px dashed var(--inconclusive-bd); }
+.so-inconclusive .so-table th { color: inherit; }
+.so-na { font-size: 12px; font-weight: 600; border: 1px solid currentColor; border-radius: 4px; padding: 1px 8px; color: var(--fg-muted); }
+.so-nw { white-space: nowrap; }
+.so-hl { font-weight: 600; }
+@media print { .so-card { break-inside: avoid; box-shadow: none; } .so-card h2 { break-after: avoid; } .so-table tr { break-inside: avoid; } }
+</style>
+<section class="so-card" id="so-summary">
+  <h2>{{summary_heading}}</h2>
+  <p>{{verdict_chip}}</p>
+  <div class="so-meta"><span>{{ui:so_branch}}: <code>{{branch}}</code></span><span>{{ui:so_generated}}: {{generated_at}}</span></div>
+  <p><strong>{{ui:so_goal}}:</strong> {{goal}}</p>
+  <p><strong>{{ui:so_outcome}}:</strong> {{outcome}}</p>
+  {{highlight}}
+  {{scope_links}}
+</section>
+<section class="so-card" id="so-lenses">
+  <h2>{{ui:so_lenses}}</h2>
+  <div class="table-wrap"><table class="so-table"><thead><tr><th>{{ui:so_lens}}</th><th>{{ui:so_status}}</th><th>{{ui:so_evidence}}</th></tr></thead><tbody>{{lens_rows}}</tbody></table></div>
+</section>
+<section class="so-card" id="so-repos">
+  <h2>{{ui:so_repos}}</h2>
+  {{repos}}
+</section>
+<section class="so-card" id="so-usecases">
+  <h2>{{ui:so_usecases}}</h2>
+  {{use_cases}}
+</section>
+<section class="so-card" id="so-rounds">
+  <h2>{{ui:so_rounds}}</h2>
+  {{rounds}}
+</section>
+<section class="so-card so-inconclusive" id="so-inconclusive">
+  <h2>{{ui:so_inconclusive}}</h2>
+  <p>{{ui:so_inconclusive_note}}</p>
+  {{inconclusive}}
+</section>
+<section class="so-card" id="so-open">
+  <h2>{{ui:so_open_items}}</h2>
+  {{open_items}}
+</section>
+<section class="so-card" id="so-oos">
+  <h2>{{ui:so_out_of_scope}}</h2>
+  {{out_of_scope}}
+</section>
+{{skill_eval}}
+
+<!--part:chip-->
+<span class="st {{cls}}{{extra}}">{{label}}</span>
+<!--/part-->
+<!--part:lens_row-->
+<tr><td>{{lens}}</td><td>{{status}}</td><td>{{evidence}}{{reason}}</td></tr>
+<!--/part-->
+<!--part:repo-->
+<div class="so-repo"><h3>{{name}}</h3><div class="so-meta">{{meta}}</div>
+<div class="table-wrap"><table class="so-table"><thead><tr><th>{{ui:so_commit}}</th><th>{{ui:so_message}}</th></tr></thead><tbody>{{rows}}</tbody></table></div></div>
+<!--/part-->
+<!--part:uc-->
+<div class="so-uc" id="uc-{{anchor}}"><h3>{{title}}</h3>
+<p>{{verdict_label}} {{verdict_chip}}</p><p>{{summary}}</p>
+<div class="so-meta"><span>{{ui:so_commits}}: {{commits}}</span><span>{{tests_summary}}</span></div>
+<div class="table-wrap"><table class="so-table"><thead><tr><th>{{ui:so_test}}</th><th>{{ui:so_status}}</th><th>{{ui:so_evidence}}</th></tr></thead><tbody>{{tests}}</tbody></table></div></div>
+<!--/part-->
+<!--part:round-->
+<div class="so-round"><h3>{{ui:so_round}} {{number}}</h3>
+<p>{{verdict_chip}}</p>
+<div class="so-meta"><span>{{ui:so_reviewer}}: {{reviewer}}</span>{{refs}}</div>
+{{findings}}</div>
+<!--/part-->
+<!--part:findings_table-->
+<div class="table-wrap"><table class="so-table"><thead><tr><th>{{ui:so_finding}}</th><th>{{ui:so_severity}}</th><th>{{ui:so_lens}}</th><th>{{ui:so_action}}</th><th>{{ui:so_evidence}}</th></tr></thead><tbody>{{rows}}</tbody></table></div>
+<!--/part-->
+<!--part:inconclusive_table-->
+<div class="table-wrap"><table class="so-table"><thead><tr><th>{{ui:so_source}}</th><th>{{ui:so_check}}</th><th>{{ui:so_reason}}</th></tr></thead><tbody>{{rows}}</tbody></table></div>
+<!--/part-->
+<!--part:skill_eval-->
+<section class="so-card" id="so-skill-eval">
+  <h2>{{ui:so_skill_eval}}</h2>
+  <p>{{gate_chip}}</p>
+  <div class="so-meta"><span>{{ui:so_skill}}: <code>{{skill_name}}</code></span><span>{{ui:so_mode}}: {{mode}}</span><span>{{ui:so_reference}}: {{reference}}</span><span>{{ui:so_results}}: {{results}}</span></div>
+  <p><strong>{{ui:so_arms}}:</strong> {{arms}}</p>
+  {{fallback}}
+</section>
+<!--/part-->

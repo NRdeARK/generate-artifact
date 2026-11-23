@@ -1,0 +1,77 @@
+{
+  "work": {
+    "source_hash": "fa863c38e6f5",
+    "text": {
+      "title": "สรุป PDF: หน้าสแกน",
+      "scope_links.0.label": "รายงานขอบเขต",
+      "scope_links.1.label": "หน้าติดตามงาน"
+    }
+  },
+  "summary": {
+    "source_hash": "2abcd75e0c1c",
+    "text": {
+      "goal": "รองรับ PDF ที่เป็นภาพสแกน",
+      "outcome": "หน้าสแกนถูก OCR แล้วสรุป; รูปแบบ PDF ข้อความปกติไม่เปลี่ยน",
+      "highlight": "มีหนึ่งรายการที่รันไม่ได้และแสดงเป็น 'สรุปไม่ได้' ด้านล่าง ไม่นับว่าผ่าน"
+    }
+  },
+  "uc.UC1": {
+    "source_hash": "945ff38aead5",
+    "text": {
+      "title": "สรุป PDF ที่สแกนมา",
+      "summary": "OCR ทีละหน้าที่สแกน แล้วสรุปข้อความ",
+      "tests.0.evidence": "unittest: ผ่าน 1",
+      "tests.1.evidence": "unittest: ผ่าน 1"
+    }
+  },
+  "uc.UC2": {
+    "source_hash": "dd34cfa128ff",
+    "text": {
+      "title": "สรุป PDF แบบผสม",
+      "summary": "หน้าข้อความและหน้าสแกนคงลำดับเดิม",
+      "tests.0.evidence": "unittest: ผ่าน 1",
+      "tests.1.evidence": "ไม่มีไฟล์ตัวอย่าง 500 หน้าในเครื่องนี้"
+    }
+  },
+  "round.1": {
+    "source_hash": "7f6daf69ce65",
+    "text": {
+      "findings.0.summary": "PDF แบบผสมสลับลำดับหน้า",
+      "findings.0.action": "fixed",
+      "findings.0.evidence": "test_mixed_order ที่ล้มเหลวทำซ้ำปัญหาได้ แก้ใน f6a7b8c",
+      "findings.0.reason": "เรียงหน้าตามชนิด ไม่ใช่ตามเลขหน้า",
+      "findings.1.summary": "เอกสารไม่กล่าวถึงหน้าสแกน",
+      "findings.1.action": "fixed",
+      "findings.1.evidence": "README ไม่มีหัวข้อ OCR เพิ่มแล้วใน 9b8a7c6"
+    }
+  },
+  "lenses": {
+    "source_hash": "716f1924fea3",
+    "text": {
+      "correctness.evidence": "unittest: ผ่าน 4 สรุปไม่ได้ 1",
+      "quality.evidence": "รีวิวรอบ 2: ไม่มีข้อค้นพบ",
+      "fit.evidence": "ตรงตามรายงานขอบเขต รูปแบบพื้นฐานไม่เปลี่ยน",
+      "experience.evidence": "งานนี้ไม่มี UI ผลลัพธ์เป็นสรุปข้อความ",
+      "responsibility.evidence": "ไม่มี secret ในคอมมิต OCR รันในเครื่องและไม่เรียกเครือข่าย"
+    }
+  },
+  "open_items": {
+    "source_hash": "b0d4260c405a",
+    "text": {
+      "0": "เพิ่มไฟล์ตัวอย่าง 500 หน้าเพื่อให้เช็กเวลารันได้"
+    }
+  },
+  "out_of_scope": {
+    "source_hash": "2b3258710b9c",
+    "text": {
+      "0": "การรู้จำลายมือ"
+    }
+  },
+  "inconclusive_checks": {
+    "source_hash": "547443e8a5b7",
+    "text": {
+      "0.check": "เวลารันไฟล์สแกนขนาดใหญ่ (500 หน้า)",
+      "0.reason": "ไม่มีไฟล์ตัวอย่างในเครื่องนี้ จึงไม่ได้รันการตรวจนี้"
+    }
+  }
+}

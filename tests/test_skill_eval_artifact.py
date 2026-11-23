@@ -287,6 +287,14 @@ class ReviewFixTests(unittest.TestCase):
             d[key] = "oops"
             self.assertIn("shape", codes(d), key)
 
+    def test_unhashable_or_wrong_typed_ids_and_arms_never_traceback(self):
+        for mutate in (lambda d: d["evals"][0].update(id=[]), lambda d: d["evals"][0].update(id="1"),
+                       lambda d: d["runs"][0].update(arm=[]), lambda d: d["runs"][0].update(eval_id={}),
+                       lambda d: d["arms"][0].update(arm=[]), lambda d: d["runs"][0].update(variant=[])):
+            d = sample()
+            mutate(d)
+            self.assertTrue(any(f.severity == "error" for f in se.validate_result(d, SAMPLE)))
+
     def test_errored_run_with_readable_grading_still_inlines_failures(self):
         d = sample()
         run_ = next(r for r in d["runs"] if (r["eval_id"], r["arm"], r["variant"]) == (1, "new", "full"))

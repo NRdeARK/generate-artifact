@@ -174,6 +174,7 @@ def validate_result(data, root, th=None, th_exists=True):
     raw_arms = _list(data.get("arms"))
     arms = [a for a in raw_arms if isinstance(a, dict)]
     arm_names = [a.get("arm") if isinstance(a, dict) else None for a in raw_arms]
+    arm_names = [n if isinstance(n, str) else repr(n) for n in arm_names]  # hashable, so they can key dicts safely
     if reference in ("none", "old") and arm_names != [reference, "new"]:
         err("arm-order", "arms", f"arms must be exactly [{reference!r}, 'new'] in that order, found {arm_names!r}.")
     for i, arm in enumerate(arms):
@@ -192,6 +193,9 @@ def validate_result(data, root, th=None, th_exists=True):
     if not cases:
         err("evals", "evals", "needs at least one case.")
     ids = [c.get("id") for c in cases]
+    if not all(isinstance(i, int) and not isinstance(i, bool) for i in ids):
+        err("evals", "evals", f"case ids must be integers, found {ids!r}.")
+        ids = [i if isinstance(i, int) and not isinstance(i, bool) else repr(i) for i in ids]
     if len(set(ids)) != len(ids):
         err("evals", "evals", f"case ids must be unique, found {ids!r}.")
     for case in cases:
@@ -244,7 +248,7 @@ def validate_result(data, root, th=None, th_exists=True):
             err("run-status", f"{where}.status", f"must be one of {', '.join(RUN_STATUSES)}, found {run.get('status')!r}.")
         is_error = run.get("status") == "error" or run.get("error") is not None
         if is_error:
-            errored[run.get("arm")] = errored.get(run.get("arm"), 0) + 1
+            errored[str(run.get("arm"))] = errored.get(str(run.get("arm")), 0) + 1
             if not _s(run.get("error")).strip():
                 warn("run-error", f"{where}.error", "an errored run should say why in 'error'.")
         for key in ("transcript", "grading"):
@@ -253,9 +257,9 @@ def validate_result(data, root, th=None, th_exists=True):
                 err("path-unsafe", f"{where}.{key}", f"{value!r} is not a safe path inside the workspace "
                     "(no '..', absolute paths, backslashes, URL schemes or symlinks that leave it). It is never linked or read.")
     for arm in arms:
-        if isinstance(arm.get("errored_runs"), int) and arm["errored_runs"] != errored.get(arm.get("arm"), 0):
+        if isinstance(arm.get("errored_runs"), int) and arm["errored_runs"] != errored.get(str(arm.get("arm")), 0):
             warn("errored-count", f"arms[{arm.get('arm')}].errored_runs",
-                 f"arm says {arm['errored_runs']} errored run(s) but runs[] has {errored.get(arm.get('arm'), 0)}.")
+                 f"arm says {arm['errored_runs']} errored run(s) but runs[] has {errored.get(str(arm.get('arm')), 0)}.")
 
     # Thai
     if not th_exists:

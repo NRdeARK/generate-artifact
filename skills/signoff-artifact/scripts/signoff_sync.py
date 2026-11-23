@@ -22,7 +22,7 @@ import sys
 import xml.etree.ElementTree as ET
 from datetime import datetime
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 
 if sys.version_info < (3, 9):
     sys.exit("signoff_sync needs Python 3.9 or newer. Run it with a newer interpreter.")
@@ -109,7 +109,7 @@ def href_for(link, out_dir):
     if kind == "url":
         return target
     try:
-        return Path(os.path.relpath(target, Path(out_dir).resolve())).as_posix()
+        return quote(Path(os.path.relpath(target, Path(out_dir).resolve())).as_posix(), safe="/")
     except ValueError:  # another drive on Windows
         return None
 
@@ -165,6 +165,11 @@ def _number(value):
     return float(match.group(1)) if match else None
 
 
+def _external_url(value):
+    """True when a css url(...) in the value points anywhere but a local #id (any letter case, any spacing)."""
+    return any(not inner.strip().strip("'\"").strip().startswith("#") for inner in re.findall(r"url\(([^)]*)\)", value, re.I))
+
+
 def load_media(root, src):
     """Read one workspace-confined media file. Returns {'kind': 'svg'|'raster', 'mime', 'width', 'height', 'svg' | 'data', 'problems'}.
     Raises MediaError(code, message) for an unsafe path, a bad extension, a missing or oversized file, or content that is not what its extension says."""
@@ -189,13 +194,13 @@ def load_media(root, src):
         root_el = ET.fromstring(clean)
         for element in root_el.iter():  # inline CSS can overlay the page or fetch remote files: drop it, and any non-local url() in any case
             for attr, value in list(element.attrib.items()):
-                if attr.split("}")[-1].lower() == "style" or re.search(r"url\(\s*['\"]?(?!#)", value, re.I):
+                if attr.split("}")[-1].lower() == "style" or _external_url(value):
                     del element.attrib[attr]
                     problems = problems + [f"attribute {attr.split('}')[-1]} is not allowed"]
         clean = ET.tostring(root_el, encoding="unicode")
         width, height = _number(root_el.get("width")), _number(root_el.get("height"))
         box = (root_el.get("viewBox") or "").replace(",", " ").split()
-        if len(box) == 4 and all(_number(v) is not None for v in box):
+        if len(box) == 4 and all(re.match(r"^-?[0-9]+(?:\.[0-9]+)?$", v) for v in box):  # the origin may be negative
             width, height = _number(box[2]), _number(box[3])
         if not width or not height:
             raise MediaError("bad-media", f"{src} needs a viewBox (or numeric width and height) so it can be scaled.")
@@ -210,7 +215,7 @@ def scope_svg(clean, prefix, caption):
     """The sanitized SVG ready to inline: ids prefixed (many SVGs share one page), a <title> and role=img, no fixed width/height."""
     root_el = ET.fromstring(clean)
     box = (root_el.get("viewBox") or "").replace(",", " ").split()
-    if len(box) != 4:
+    if len(box) != 4:  # load_media already checked that a valid viewBox, or width and height, exists
         root_el.set("viewBox", f"0 0 {_number(root_el.get('width')):g} {_number(root_el.get('height')):g}")
     for attr in ("width", "height"):
         root_el.attrib.pop(attr, None)
@@ -224,8 +229,8 @@ def scope_svg(clean, prefix, caption):
         for attr, value in list(element.attrib.items()):
             if attr == "id":
                 element.set(attr, prefix + value)
-            elif "url(#" in value:
-                element.set(attr, re.sub(r"url\(\s*#", f"url(#{prefix}", value))
+            elif re.search(r"url\(\s*['\"]?#", value, re.I):
+                element.set(attr, re.sub(r"url\(\s*(['\"]?)#", lambda m: f"url({m.group(1)}#{prefix}", value, flags=re.I))
             elif attr.split("}")[-1] == "href" and value.startswith("#"):  # not fill="#FAF9F5": only references
                 element.set(attr, "#" + prefix + value[1:])
     return ET.tostring(root_el, encoding="unicode")

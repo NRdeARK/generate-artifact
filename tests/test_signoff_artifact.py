@@ -317,6 +317,19 @@ class MediaTests(TmpCase):
         self.assertNotIn("attacker.example", page)
         self.assertNotIn("position:fixed", page)
 
+    def test_negative_viewbox_origin_and_uppercase_url_refs_work(self):
+        (self.tmp / "media" / "neg.svg").write_text(
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="-10 -10 20 20"><defs><marker id="a"><path d="M0 0"/></marker></defs>'
+            '<line x1="0" y1="0" x2="5" y2="5" marker-end="URL( #a)"/><line x1="0" y1="0" x2="5" y2="5" marker-end="URL(#a)"/></svg>', encoding="utf-8")
+        data = self.set_shot(load(), "media/neg.svg")
+        self.assertEqual(self.tmp_codes(data, "error"), [])
+        page = self.render(data)
+        self.assertRegex(page, r'(?i)marker-end="URL\(#m\d+-a\)"')
+
+    def test_local_hrefs_are_percent_encoded(self):
+        r = so.Signoff(load(), FIXTURE.parent, FIXTURE.parent)
+        self.assertIn('href="report%231%20x.html"', r.ref("report#1 x.html"))
+
     def test_truncated_webp_is_rejected(self):
         for tail in (b"VP8X", b"VP8L", b"VP8 "):
             self.assertIsNone(so.image_size(b"RIFF" + bytes(4) + b"WEBP" + tail, ".webp"), tail)

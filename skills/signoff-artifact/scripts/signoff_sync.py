@@ -162,9 +162,9 @@ def image_size(data, ext):
     return None
 
 
-def _float(value):
-    """A finite float from an SVG number such as -.5, 1e2 or 12px; None when it is not one."""
-    match = re.match(r"^\s*([-+]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][-+]?[0-9]+)?)\s*(?:px)?\s*$", value or "")
+def _float(value, units=True):
+    """A finite float from an SVG number such as -.5, 1e2 or 12px (`px` only when units=True); None when it is not one."""
+    match = re.match(r"^\s*([-+]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][-+]?[0-9]+)?)\s*" + ("(?:px)?\s*" if units else "") + "$", value or "")
     number = float(match.group(1)) if match else None
     return number if number is not None and number == number and abs(number) != float("inf") else None
 
@@ -173,6 +173,15 @@ def _number(value):
     """A positive finite SVG number, else None."""
     number = _float(value)
     return number if number and number > 0 else None
+
+
+def _viewbox_size(root_el):
+    """(width, height) from a valid viewBox (four unitless numbers, positive size; the origin may be negative), else None."""
+    box = (root_el.get("viewBox") or "").replace(",", " ").split()
+    nums = [_float(v, units=False) for v in box]
+    if len(box) == 4 and None not in nums and nums[2] > 0 and nums[3] > 0:
+        return nums[2], nums[3]
+    return None
 
 
 def _external_url(value):
@@ -209,9 +218,9 @@ def load_media(root, src):
                     problems = problems + [f"attribute {attr.split('}')[-1]} is not allowed"]
         clean = ET.tostring(root_el, encoding="unicode")
         width, height = _number(root_el.get("width")), _number(root_el.get("height"))
-        box = (root_el.get("viewBox") or "").replace(",", " ").split()
-        if len(box) == 4 and all(_float(v) is not None for v in box):  # the origin may be negative
-            width, height = _number(box[2]), _number(box[3])
+        size = _viewbox_size(root_el)
+        if size:
+            width, height = size
         if not width or not height:
             raise MediaError("bad-media", f"{src} needs a viewBox (or numeric width and height) so it can be scaled.")
         return {"kind": "svg", "mime": MEDIA_EXT[ext], "width": width, "height": height, "svg": clean, "problems": problems}
@@ -224,8 +233,7 @@ def load_media(root, src):
 def scope_svg(clean, prefix, caption):
     """The sanitized SVG ready to inline: ids prefixed (many SVGs share one page), a <title> and role=img, no fixed width/height."""
     root_el = ET.fromstring(clean)
-    box = (root_el.get("viewBox") or "").replace(",", " ").split()
-    if len(box) != 4:  # load_media already checked that a valid viewBox, or width and height, exists
+    if not _viewbox_size(root_el):  # load_media already checked that a valid viewBox, or width and height, exists
         root_el.set("viewBox", f"0 0 {_number(root_el.get('width')):g} {_number(root_el.get('height')):g}")
     for attr in ("width", "height"):
         root_el.attrib.pop(attr, None)

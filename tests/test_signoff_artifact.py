@@ -333,6 +333,15 @@ class MediaTests(TmpCase):
         (self.tmp / "media" / "z.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 0 5"><rect/></svg>', encoding="utf-8")
         self.assertIn("bad-media", self.tmp_codes(self.set_shot(load(), "media/z.svg"), "error"))
 
+    def test_svg_viewbox_must_be_unitless_numbers(self):
+        for box in ("0 0 100px 100px", "0 0 abc 5"):
+            (self.tmp / "media" / "u.svg").write_text(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{box}"><rect width="1" height="1"/></svg>', encoding="utf-8")
+            self.assertIn("bad-media", self.tmp_codes(self.set_shot(load(), "media/u.svg"), "error"), box)
+        (self.tmp / "media" / "u.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100px 100px" width="40" height="20"><rect width="1" height="1"/></svg>', encoding="utf-8")
+        loaded = so.load_media(self.tmp, "media/u.svg")  # a bad viewBox falls back to width/height and is rewritten
+        self.assertEqual((loaded["width"], loaded["height"]), (40, 20))
+        self.assertIn('viewBox="0 0 40 20"', so.scope_svg(loaded["svg"], "m1-", "x"))
+
     def test_local_hrefs_are_percent_encoded(self):
         r = so.Signoff(load(), FIXTURE.parent, FIXTURE.parent)
         self.assertIn('href="report%231%20x.html"', r.ref("report#1 x.html"))

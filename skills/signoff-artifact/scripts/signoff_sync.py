@@ -160,9 +160,17 @@ def image_size(data, ext):
     return None
 
 
+def _float(value):
+    """A finite float from an SVG number such as -.5, 1e2 or 12px; None when it is not one."""
+    match = re.match(r"^\s*([-+]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][-+]?[0-9]+)?)\s*(?:px)?\s*$", value or "")
+    number = float(match.group(1)) if match else None
+    return number if number is not None and number == number and abs(number) != float("inf") else None
+
+
 def _number(value):
-    match = re.match(r"^\s*([0-9]+(?:\.[0-9]+)?)\s*(?:px)?\s*$", value or "")
-    return float(match.group(1)) if match else None
+    """A positive finite SVG number, else None."""
+    number = _float(value)
+    return number if number and number > 0 else None
 
 
 def _external_url(value):
@@ -200,7 +208,7 @@ def load_media(root, src):
         clean = ET.tostring(root_el, encoding="unicode")
         width, height = _number(root_el.get("width")), _number(root_el.get("height"))
         box = (root_el.get("viewBox") or "").replace(",", " ").split()
-        if len(box) == 4 and all(re.match(r"^-?[0-9]+(?:\.[0-9]+)?$", v) for v in box):  # the origin may be negative
+        if len(box) == 4 and all(_float(v) is not None for v in box):  # the origin may be negative
             width, height = _number(box[2]), _number(box[3])
         if not width or not height:
             raise MediaError("bad-media", f"{src} needs a viewBox (or numeric width and height) so it can be scaled.")

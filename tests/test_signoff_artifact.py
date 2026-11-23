@@ -326,6 +326,13 @@ class MediaTests(TmpCase):
         page = self.render(data)
         self.assertRegex(page, r'(?i)marker-end="URL\(#m\d+-a\)"')
 
+    def test_svg_numbers_may_use_leading_dots_and_exponents(self):
+        for box in ("-.5 -.5 20 20", "0 0 1e2 1e2"):
+            (self.tmp / "media" / "n.svg").write_text(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{box}"><rect width="1" height="1"/></svg>', encoding="utf-8")
+            self.assertEqual(self.tmp_codes(self.set_shot(load(), "media/n.svg"), "error"), [], box)
+        (self.tmp / "media" / "z.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 0 5"><rect/></svg>', encoding="utf-8")
+        self.assertIn("bad-media", self.tmp_codes(self.set_shot(load(), "media/z.svg"), "error"))
+
     def test_local_hrefs_are_percent_encoded(self):
         r = so.Signoff(load(), FIXTURE.parent, FIXTURE.parent)
         self.assertIn('href="report%231%20x.html"', r.ref("report#1 x.html"))

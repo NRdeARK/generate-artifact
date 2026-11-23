@@ -272,6 +272,26 @@ class RenderTests(unittest.TestCase):
             self.assertFalse((ws.root / "skill-eval.html").exists())
 
 
+class ReviewFixTests(unittest.TestCase):
+    def test_a_null_entry_in_arms_breaks_exact_order(self):
+        d = sample()
+        d["arms"].insert(1, None)
+        self.assertIn("arm-order", codes(d))
+
+    def test_errored_run_with_readable_grading_still_inlines_failures(self):
+        d = sample()
+        run_ = next(r for r in d["runs"] if (r["eval_id"], r["arm"], r["variant"]) == (1, "new", "full"))
+        run_["error"] = "late failure"
+        d["arms"][1]["errored_runs"] = 1
+        with Workspace() as ws:
+            ws.write(d)
+            out = ws.root / "o.html"
+            self.assertEqual(run("render", str(ws.json), "-o", str(out))[0], 0)
+            page = out.read_text(encoding="utf-8")
+        self.assertIn("late failure", page)
+        self.assertIn("never mentions OCR", page)
+
+
 class GradingFallbackTests(unittest.TestCase):
     def test_absent_grading_json_shows_a_notice(self):
         with Workspace() as ws:

@@ -165,8 +165,9 @@ def validate_result(data, root, th=None, th_exists=True):
             err("missing-field", f"models.{key}", f"'models.{key}' must be a non-empty string.")
 
     # arms: exactly the reference arm, then new
-    arms = [a for a in _list(data.get("arms")) if isinstance(a, dict)]
-    arm_names = [a.get("arm") for a in arms]
+    raw_arms = _list(data.get("arms"))
+    arms = [a for a in raw_arms if isinstance(a, dict)]
+    arm_names = [a.get("arm") if isinstance(a, dict) else None for a in raw_arms]
     if reference in ("none", "old") and arm_names != [reference, "new"]:
         err("arm-order", "arms", f"arms must be exactly [{reference!r}, 'new'] in that order, found {arm_names!r}.")
     for i, arm in enumerate(arms):
@@ -433,15 +434,15 @@ class SkillEvalSite(_Renderer):
         detail = ""
         if is_error:
             detail = f'<p class="se-err"><strong>{self.ui("se_error_label")}:</strong> {esc(_s(run.get("error")) or "–")}</p>'
-        elif notice == "absent":
-            detail = f'<p class="muted">{self.ui("se_no_grading")}</p>' if run.get("grading") is not None else ""
+        if notice == "absent":
+            detail += f'<p class="muted">{self.ui("se_no_grading")}</p>' if run.get("grading") is not None else ""
         elif notice == "unsafe":
-            detail = f'<p class="muted">{self.ui("se_unsafe_path")}</p>'
+            detail += f'<p class="muted">{self.ui("se_unsafe_path")}</p>'
         elif notice:
-            detail = f'<p class="muted">{self.ui_fmt("se_bad_grading", reason=notice.split(":", 1)[1].replace("{", "(").replace("}", ")"))}</p>'
+            detail += f'<p class="muted">{self.ui_fmt("se_bad_grading", reason=notice.split(":", 1)[1].replace("{", "(").replace("}", ")"))}</p>'
         elif items:
             lis = "".join(self.part("failed_item", text=esc(t), evidence=esc(e) if e else "–") for t, e in items)
-            detail = self.part("failed", title=self.ui("se_failed_assertions"), count=len(items), items=lis)
+            detail += self.part("failed", title=self.ui("se_failed_assertions"), count=len(items), items=lis)
         links = " · ".join(x for x in (self.link(run.get("transcript"), "se_transcript"), self.link(run.get("grading"), "se_grading")) if x)
         score = f'{esc(str(run.get("passed", "–")))}/{esc(str(run.get("total", "–")))}' if not is_error else "–"
         return self.part("run", variant=self.ui(f"se_var_{variant}") if variant in VARIANTS else esc(_s(variant)), chip=self.cell_chip(state), score=score,

@@ -164,6 +164,12 @@ def validate_result(data, root, th=None, th_exists=True):
         if not _s(models.get(key)).strip():
             err("missing-field", f"models.{key}", f"'models.{key}' must be a non-empty string.")
 
+    for key in ("arms", "evals", "runs"):  # containers must be lists of objects; never silently drop a bad entry
+        value = data.get(key)
+        if not isinstance(value, list) or not all(isinstance(item, dict) for item in value):
+            err("shape", key, f"'{key}' must be a list of objects, found {type(value).__name__}"
+                + (" with a non-object entry" if isinstance(value, list) else "") + ".")
+
     # arms: exactly the reference arm, then new
     raw_arms = _list(data.get("arms"))
     arms = [a for a in raw_arms if isinstance(a, dict)]

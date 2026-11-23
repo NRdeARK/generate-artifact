@@ -278,6 +278,15 @@ class ReviewFixTests(unittest.TestCase):
         d["arms"].insert(1, None)
         self.assertIn("arm-order", codes(d))
 
+    def test_malformed_containers_and_entries_are_errors(self):
+        for key in ("runs", "evals", "arms"):
+            d = sample()
+            d[key].append(None)
+            self.assertIn("shape", codes(d), key)
+            d = sample()
+            d[key] = "oops"
+            self.assertIn("shape", codes(d), key)
+
     def test_errored_run_with_readable_grading_still_inlines_failures(self):
         d = sample()
         run_ = next(r for r in d["runs"] if (r["eval_id"], r["arm"], r["variant"]) == (1, "new", "full"))

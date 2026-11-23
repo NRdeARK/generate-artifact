@@ -193,12 +193,12 @@ class ValidateTests(TmpCase):
     def test_unsafe_links_are_errors_and_never_anchored(self):
         for bad in ("../secret.md", "javascript:alert(1)", "http://example.com/x", "/etc/passwd", "C:/x", "https://user@example.com/x", "https://example.com:8080/x"):
             data = load()
-            data["work"]["scope_links"][0]["path_or_url"] = bad
+            data["skill_eval"]["results_link"] = bad
             self.assertIn("bad-link", codes(data, "error"), bad)
 
     def test_render_refuses_path_traversal(self):
         data = load()
-        data["work"]["scope_links"][0]["path_or_url"] = "../outside.md"
+        data["skill_eval"]["results_link"] = "../outside.md"
         code, _ = run("render", str(self.write(data)))
         self.assertEqual(code, 1)
         self.assertFalse((self.tmp / "signoff.html").exists())
@@ -337,6 +337,21 @@ class MediaTests(TmpCase):
         r = so.Signoff(load(), FIXTURE.parent, FIXTURE.parent)
         self.assertIn('href="report%231%20x.html"', r.ref("report#1 x.html"))
 
+    def test_scope_links_and_summary_highlight_are_removed(self):
+        data = load()
+        data["work"]["scope_links"] = [{"label": "Scope report", "path_or_url": "SCOPE-REPORT-1.md"}]
+        data["summary"]["highlight"] = "callout"
+        found = [f.where for f in so.validate_data(data, FIXTURE.parent) if f.code == "removed-field"]
+        self.assertEqual(sorted(found), ["summary.highlight", "work.scope_links"])
+
+    def test_sample_webp_screenshots_are_real_lossy_and_lossless_files(self):
+        kinds = set()
+        for name, size in (("shot-s1-desktop", (1280, 780)), ("shot-s1-mobile", (360, 740)), ("shot-s2-error", (1280, 620))):
+            raw = (FIXTURE.parent / "media" / f"{name}.webp").read_bytes()
+            kinds.add(raw[12:16])
+            self.assertEqual(so.image_size(raw, ".webp"), size, name)
+        self.assertEqual(kinds, {b"VP8 ", b"VP8L"})
+
     def test_truncated_webp_is_rejected(self):
         for tail in (b"VP8X", b"VP8L", b"VP8 "):
             self.assertIsNone(so.image_size(b"RIFF" + bytes(4) + b"WEBP" + tail, ".webp"), tail)
@@ -344,7 +359,7 @@ class MediaTests(TmpCase):
     def test_explicit_null_on_an_optional_list_is_an_error_not_a_crash(self):
         data = load()
         data["lenses"]["correctness"]["highlights"][0]["refs"] = None
-        data["work"]["scope_links"] = None
+        data["work"]["repos"][0]["highlights"] = None
         found = self.tmp_codes(data, "error")
         self.assertEqual(found.count("bad-shape"), 2)
         self.assertEqual(run("render", str(self.write(data)))[0], 1)
@@ -365,10 +380,6 @@ class RenderTests(TmpCase):
         self.assertIn("สรุป PDF: หน้าสแกน", page)
         self.assertIn("ยูนิตเทสต์ผ่านทั้งหมด (35/35)", page)
         self.assertTrue((self.tmp / "fonts").is_dir())
-
-    def test_scope_link_labels_are_translated(self):
-        shutil.copy(SAMPLE / "signoff.th.json", self.tmp / "signoff.th.json")
-        self.assertIn('data-l="th">รายงานขอบเขต</span></a>', self.render(load()))
 
     def test_output_flag_and_dry_run(self):
         path = self.write(load())
@@ -454,7 +465,7 @@ class RenderTests(TmpCase):
 
     def test_screenshots_are_embedded_and_zoomable(self):
         page = self.render(load())
-        self.assertIn("data:image/png;base64,", page)
+        self.assertIn("data:image/webp;base64,", page)
         self.assertNotIn('src="media/', page)
         self.assertIn('class="expand"', page)
         self.assertIn('class="diagram-frame"', page)
@@ -462,9 +473,9 @@ class RenderTests(TmpCase):
 
     def test_inline_svgs_get_their_own_ids(self):
         page = self.render(load())
-        self.assertEqual(len(re.findall(r'<marker id="m\d+-arrow"', page)), 2)
+        self.assertEqual(len(re.findall(r'<marker id="m\d+-flow-uc\d-arrow"', page)), 2)
         self.assertNotIn('id="arrow"', page)
-        self.assertRegex(page, r'marker-end="url\(#m\d+-arrow\)"')
+        self.assertRegex(page, r'marker-end="url\(#m\d+-flow-uc\d-arrow(-acc)?\)"')
         self.assertNotIn('fill="#m', page)  # colours are not references
 
     def test_trace_steps_show_direction_and_payload(self):

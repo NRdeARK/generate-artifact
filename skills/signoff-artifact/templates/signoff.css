@@ -17,8 +17,6 @@
 .so-verdict-row { display: flex; gap: 10px; align-items: center; }
 .so-brief { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px 40px; margin-top: 6px; }
 .so-lead { font-family: var(--font-display); font-size: 21px; line-height: 1.45; margin: 0; max-width: 40ch; }
-.so-callout { margin: 4px 0 0; padding: 12px 16px; max-width: 70ch; border-left: 3px solid var(--accent); background: var(--surface-alt); border-radius: 0 6px 6px 0; font-size: 15px; }
-.so-links { display: flex; flex-wrap: wrap; gap: 6px 20px; font-size: 13px; }
 .so-meta { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 13px; color: var(--fg-muted); }
 
 /* status pills: a small shape plus the word. Shape differs per status, so colour is never the only cue. */

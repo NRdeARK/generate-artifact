@@ -29,22 +29,11 @@
         ],
         "unit_tests": {"passed": 8, "total": 8}
       }
-    ],
-    "scope_links": [
-      {
-        "label": "Scope report",
-        "path_or_url": "SCOPE-REPORT-1.md"
-      },
-      {
-        "label": "Tracking page",
-        "path_or_url": "https://claude.ai/public/artifacts/example"
-      }
     ]
   },
   "summary": {
     "goal": "Handle scanned PDFs.",
-    "outcome": "Scanned pages are read with OCR and summarized, on the web page and through the agent tool; the basic text-PDF format is unchanged.",
-    "highlight": "Both use cases were walked through end to end, including the failure and edge paths."
+    "outcome": "Scanned pages are read with OCR and summarized, on the web page and through the agent tool; the basic text-PDF format is unchanged."
   },
   "use_cases": [
     {
@@ -58,8 +47,8 @@
           "title": "A three-page scan becomes a summary",
           "narrative": "The user drops quarterly-scan.pdf (three scanned pages) onto the upload page. About four seconds later the summary appears with the source text underneath, and each page is marked as scanned with its OCR confidence.",
           "screenshots": [
-            {"src": "media/shot-s1-desktop.png", "caption": "Result page for the scanned report", "viewport": "Desktop 1280px"},
-            {"src": "media/shot-s1-mobile.png", "caption": "The same result on a phone", "viewport": "Mobile 360px"}
+            {"src": "media/shot-s1-desktop.webp", "caption": "Result page for the scanned report", "viewport": "Desktop 1280px"},
+            {"src": "media/shot-s1-mobile.webp", "caption": "The same result on a phone", "viewport": "Mobile 360px"}
           ],
           "diagram": {"src": "media/flow-uc1.svg", "caption": "How a scanned PDF travels from upload to a saved summary"},
           "trace": {
@@ -80,7 +69,7 @@
           "title": "A password-protected file is refused politely",
           "narrative": "The user uploads report-locked.pdf, which needs a password. The page shows a clear message and the upload box stays ready. Nothing is stored and no summary job exists afterwards.",
           "screenshots": [
-            {"src": "media/ui-s2-error.svg", "caption": "The message shown for a password-protected PDF", "viewport": "Desktop 1280px"}
+            {"src": "media/shot-s2-error.webp", "caption": "The message shown for a password-protected PDF", "viewport": "Desktop 1280px"}
           ],
           "trace": {
             "title": "Rejected before any work starts",
@@ -193,8 +182,8 @@
         {"title": "Plain error messages", "detail": "The locked-file message says what happened and what to do next, in both languages.", "refs": ["UC1/s2"]}
       ],
       "screenshots": [
-        {"src": "media/shot-s1-desktop.png", "caption": "Result page on a desktop", "viewport": "Desktop 1280px"},
-        {"src": "media/shot-s1-mobile.png", "caption": "Result page on a phone", "viewport": "Mobile 360px"}
+        {"src": "media/shot-s1-desktop.webp", "caption": "Result page on a desktop", "viewport": "Desktop 1280px"},
+        {"src": "media/shot-s1-mobile.webp", "caption": "Result page on a phone", "viewport": "Mobile 360px"}
       ]
     },
     "responsibility": {

@@ -82,6 +82,8 @@ REMOVED_FIELDS = {  # (object, field) -> why
     ("use_cases", "commits"): "commit lists are noise; explain what changed under work.repos[].summary",
     ("use_cases", "review_verdict"): "a use case is shown through its scenarios, not a verdict",
     ("repos", "commits"): "commit tables are noise; explain what changed in work.repos[].summary",
+    ("work", "scope_links"): "scope/tracking links are not shown; the page itself is the sign-off record",
+    ("summary", "highlight"): "the callout box is not shown; put the point in 'outcome' or a lens highlight",
 }
 
 
@@ -361,10 +363,7 @@ def check_work(c, data):
                 c.error("bad-shape", f"{where}.unit_tests", f"needs integers 0 <= passed <= total and total >= 1, found {tests!r:.60}.")
             elif passed < total and work.get("verdict") == "ready":
                 c.warn("ready-with-failing-tests", f"{where}.unit_tests", f"verdict is 'ready' but only {passed} of {total} unit tests pass.")
-    for i, item in c.objects(work, "scope_links", "work", required=False):
-        c.get(item, "label", str, f"work.scope_links[{i}]")
-        if c.get(item, "path_or_url", str, f"work.scope_links[{i}]") is not None:
-            c.link(item["path_or_url"], f"work.scope_links[{i}].path_or_url")
+    c.removed(work, "work", "work")
     return work
 
 
@@ -530,7 +529,7 @@ def validate_data(data, root, raw_text=""):
     if summary is not None:
         for key in ("goal", "outcome"):
             c.get(summary, key, str, "summary")
-        c.get(summary, "highlight", str, "summary", required=False)
+        c.removed(summary, "summary", "summary")
     refs = check_use_cases(c, data)
     check_lenses(c, data, refs)
     for name in duplicate_lens_keys(raw_text):
@@ -560,9 +559,9 @@ def build_entries(data):
 
     entries = {}
     work = data.get("work") if isinstance(data.get("work"), dict) else {}
-    entries["work"] = collect(title=work.get("title"), **{f"scope_links.{i}.label": s.get("label") for i, s in enumerate(objects(work.get("scope_links")))})
+    entries["work"] = collect(title=work.get("title"))
     summary = data.get("summary") if isinstance(data.get("summary"), dict) else {}
-    entries["summary"] = collect(goal=summary.get("goal"), outcome=summary.get("outcome"), highlight=summary.get("highlight"))
+    entries["summary"] = collect(goal=summary.get("goal"), outcome=summary.get("outcome"))
     for repo in objects(work.get("repos")):
         fields = {"summary": repo.get("summary")}
         highlights = repo.get("highlights") if isinstance(repo.get("highlights"), list) else []
@@ -788,14 +787,12 @@ class Signoff(_Renderer):
 
     def page(self):
         data, work = self.data, self.data["work"]
-        links = "".join(f'<span>{self.ref(s["path_or_url"], label_html=self.tx("work", f"scope_links.{i}.label"))}</span>' for i, s in enumerate(work.get("scope_links", [])))
-        highlight = f'<p class="so-callout">{self.tx("summary", "highlight")}</p>' if data["summary"].get("highlight") else ""
         content = self.template("signoff.html")
         sections = {
             "overview": self.fill(
                 content.split("<!--tab:usecases-->")[0], title=self.tx("work", "title"), verdict=self.pill(work["verdict"], big=True), branch=self.plain(work["branch"]),
-                generated_at=self.plain(data["generated_at"]), goal=self.tx("summary", "goal"), outcome=self.tx("summary", "outcome"), highlight=highlight,
-                links=f'<div class="so-links">{links}</div>' if links else "", repos=self.repo_cards(), deferred=self.deferred(), skill_eval=self.skill_eval()),
+                generated_at=self.plain(data["generated_at"]), goal=self.tx("summary", "goal"), outcome=self.tx("summary", "outcome"),
+                repos=self.repo_cards(), deferred=self.deferred(), skill_eval=self.skill_eval()),
             "usecases": self.fill(content.split("<!--tab:usecases-->")[1].split("<!--tab:lenses-->")[0], use_cases=self.use_cases()),
             "lenses": self.fill(content.split("<!--tab:lenses-->")[1], lens_label=core.esc(self.ui_plain("so_lenses"), quote=True), lens_tabs=self.lens_tabs(),
                                 lens_panels="".join(self.lens_panel(name, i == 0) for i, name in enumerate(LENSES))),

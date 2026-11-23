@@ -10,28 +10,24 @@
       {
         "name": "pdf-summary",
         "branch": "devbench/pdf-summary-update",
-        "base_commit": "a1b2c3d",
-        "commits": [
-          {
-            "sha": "e4f5a6b",
-            "message": "feat: OCR scanned pages"
-          },
-          {
-            "sha": "f6a7b8c",
-            "message": "fix: keep page order for mixed PDFs"
-          }
-        ]
+        "summary": "The summarizer can now read scanned PDFs. Each page is checked: pages that already contain text are read directly, and pages that are only a picture go through text recognition (OCR) first. The summary is built from all pages, in their original order, and the web page, the command line and the agent (MCP) tool all use the same pipeline.",
+        "highlights": [
+          "Scanned pages are detected automatically; no setting to turn on.",
+          "Mixed PDFs (some text pages, some scanned) keep their page order.",
+          "Unreadable or password-protected files give a clear error and create nothing.",
+          "The existing text-PDF behaviour and API shape are unchanged."
+        ],
+        "unit_tests": {"passed": 35, "total": 35}
       },
       {
         "name": "pdf-summary-docs",
         "branch": "devbench/pdf-summary-update",
-        "base_commit": "0d1e2f3",
-        "commits": [
-          {
-            "sha": "9b8a7c6",
-            "message": "docs: describe scanned-page support"
-          }
-        ]
+        "summary": "The user guide now explains scanned-page support: what counts as a scanned page, the 25 MB limit, the new error messages, and how to call the summarizer from an agent. Two out-of-date screenshots were replaced.",
+        "highlights": [
+          "New \"Scanned PDFs\" page with the limits and the error messages in plain words.",
+          "The agent (MCP) guide lists the summarize_pdf tool with a worked example."
+        ],
+        "unit_tests": {"passed": 8, "total": 8}
       }
     ],
     "scope_links": [
@@ -47,131 +43,181 @@
   },
   "summary": {
     "goal": "Handle scanned PDFs.",
-    "outcome": "Scanned pages are OCR'd and summarized; the basic text-PDF format is unchanged.",
-    "highlight": "One check could not run and is listed as inconclusive below; it is not counted as passed."
+    "outcome": "Scanned pages are read with OCR and summarized, on the web page and through the agent tool; the basic text-PDF format is unchanged.",
+    "highlight": "Both use cases were walked through end to end, including the failure and edge paths."
   },
   "use_cases": [
     {
       "id": "UC1",
-      "title": "Summarize a scanned PDF",
-      "summary": "OCR each scanned page, then summarize the text.",
-      "commits": [
-        "e4f5a6b"
-      ],
-      "tests": [
+      "title": "Summarize a scanned PDF on the web page",
+      "summary": "A person uploads a scanned PDF and gets a summary, with the pages shown in their original order.",
+      "scenarios": [
         {
-          "name": "test_scanned_pdf",
-          "status": "pass",
-          "evidence": "unittest: 1 passed"
+          "id": "s1",
+          "kind": "good",
+          "title": "A three-page scan becomes a summary",
+          "narrative": "The user drops quarterly-scan.pdf (three scanned pages) onto the upload page. About four seconds later the summary appears with the source text underneath, and each page is marked as scanned with its OCR confidence.",
+          "screenshots": [
+            {"src": "media/shot-s1-desktop.png", "caption": "Result page for the scanned report", "viewport": "Desktop 1280px"},
+            {"src": "media/shot-s1-mobile.png", "caption": "The same result on a phone", "viewport": "Mobile 360px"}
+          ],
+          "diagram": {"src": "media/flow-uc1.svg", "caption": "How a scanned PDF travels from upload to a saved summary"},
+          "trace": {
+            "title": "Upload to summary",
+            "steps": [
+              {"kind": "request", "label": "The web page uploads the file", "detail": "POST /v1/summaries\nContent-Type: multipart/form-data\nfile=quarterly-scan.pdf (3 pages, 1.8 MB)"},
+              {"kind": "response", "label": "The API accepts it and queues a job", "detail": "202 Accepted\n{ \"job\": \"j_8f21\", \"status\": \"queued\" }"},
+              {"kind": "call", "label": "The worker runs OCR on the pages that are only images", "detail": "ocr.extract(pages=[1,2,3], lang=\"auto\")"},
+              {"kind": "request", "label": "The page asks for the finished job", "detail": "GET /v1/summaries/j_8f21"},
+              {"kind": "response", "label": "The summary comes back with per-page details", "detail": "200 OK\n{ \"status\": \"done\", \"pages\": [{\"n\":1,\"source\":\"ocr\"},{\"n\":2,\"source\":\"ocr\"},{\"n\":3,\"source\":\"ocr\"}] }"},
+              {"kind": "assertion", "label": "Pages are in order and every page was read"}
+            ]
+          }
         },
         {
-          "name": "test_ocr_language_fallback",
-          "status": "pass",
-          "evidence": "unittest: 1 passed"
-        }
-      ],
-      "review_verdict": "ready"
-    },
-    {
-      "id": "UC2",
-      "title": "Summarize a mixed PDF",
-      "summary": "Text pages and scanned pages keep their original order.",
-      "commits": [
-        "f6a7b8c",
-        "9b8a7c6"
-      ],
-      "tests": [
-        {
-          "name": "test_mixed_order",
-          "status": "pass",
-          "evidence": "unittest: 1 passed"
+          "id": "s2",
+          "kind": "bad",
+          "title": "A password-protected file is refused politely",
+          "narrative": "The user uploads report-locked.pdf, which needs a password. The page shows a clear message and the upload box stays ready. Nothing is stored and no summary job exists afterwards.",
+          "screenshots": [
+            {"src": "media/ui-s2-error.svg", "caption": "The message shown for a password-protected PDF", "viewport": "Desktop 1280px"}
+          ],
+          "trace": {
+            "title": "Rejected before any work starts",
+            "steps": [
+              {"kind": "request", "label": "The web page uploads the locked file", "detail": "POST /v1/summaries\nfile=report-locked.pdf"},
+              {"kind": "response", "label": "The API refuses it with a typed error", "detail": "422 Unprocessable Entity\n{ \"error\": \"pdf_unreadable\", \"reason\": \"password_protected\" }"},
+              {"kind": "assertion", "label": "No job was created and no file was kept"}
+            ]
+          }
         },
         {
-          "name": "test_large_scan_timing",
-          "status": "inconclusive",
-          "evidence": "No 500-page sample available on this machine."
-        }
-      ],
-      "review_verdict": "ready"
-    }
-  ],
-  "review_rounds": [
-    {
-      "round": 1,
-      "reviewer": {
-        "name": "sol",
-        "vendor": "openai",
-        "mode": "read-only"
-      },
-      "verdict": "changes-needed",
-      "report_ref": "REPORT-1.md",
-      "review_ref": "REVIEW-1.md",
-      "findings": [
-        {
-          "id": "F1",
-          "severity": "blocker",
-          "lens": "correctness",
-          "summary": "Mixed PDFs lose page order.",
-          "action": "fixed",
-          "evidence": "Failing test test_mixed_order reproduced it; fixed in f6a7b8c.",
-          "reason": "Pages were sorted by type, not by index."
-        },
-        {
-          "id": "F2",
-          "severity": "minor",
-          "lens": "quality",
-          "summary": "Docs do not mention scanned pages.",
-          "action": "fixed",
-          "evidence": "README had no OCR section; added in 9b8a7c6."
+          "id": "s3",
+          "kind": "edge",
+          "title": "A PDF with both text pages and scanned pages",
+          "narrative": "A four-page file has text on pages 1 and 4 and scans on pages 2 and 3. The text pages skip OCR, the scans go through it, and the summary reads in the same order as the original.",
+          "trace": {
+            "title": "Mixed PDF through the command line",
+            "steps": [
+              {"kind": "command", "label": "Run the summarizer on the mixed file", "detail": "pdf-summary run mixed.pdf --json"},
+              {"kind": "output", "label": "Each page reports how it was read", "detail": "[{\"n\":1,\"source\":\"text\"},{\"n\":2,\"source\":\"ocr\"},{\"n\":3,\"source\":\"ocr\"},{\"n\":4,\"source\":\"text\"}]"},
+              {"kind": "assertion", "label": "Page order is 1, 2, 3, 4 and only pages 2 and 3 used OCR"}
+            ]
+          }
         }
       ]
     },
     {
-      "round": 2,
-      "reviewer": {
-        "name": "sol",
-        "vendor": "openai",
-        "mode": "read-only"
-      },
-      "verdict": "ready",
-      "report_ref": "REPORT-2.md",
-      "review_ref": "REVIEW-2.md",
-      "findings": []
+      "id": "UC2",
+      "title": "Summarize a PDF from an agent (MCP tool)",
+      "summary": "An agent calls the summarize_pdf tool and gets the same summary the web page shows, with the same limits.",
+      "scenarios": [
+        {
+          "id": "s1",
+          "kind": "good",
+          "title": "An agent summarizes a scanned PDF",
+          "narrative": "The agent calls summarize_pdf with a scanned file. The server forwards it to the same API as the web page and returns the summary text with the page count.",
+          "diagram": {"src": "media/flow-uc2.svg", "caption": "An agent calls the summarizer through the MCP server"},
+          "trace": {
+            "title": "tools/call summarize_pdf",
+            "steps": [
+              {"kind": "call", "label": "The agent calls the tool", "detail": "tools/call summarize_pdf\n{ \"path\": \"quarterly-scan.pdf\" }"},
+              {"kind": "request", "label": "The MCP server forwards it to the API", "detail": "POST /v1/summaries (same limits as the web page)"},
+              {"kind": "response", "label": "The tool returns the summary", "detail": "{ \"summary\": \"Revenue grew 12% ...\", \"pages\": 3, \"ocr_pages\": 3 }"},
+              {"kind": "assertion", "label": "The agent result matches the web page result for the same file"}
+            ]
+          }
+        },
+        {
+          "id": "s2",
+          "kind": "bad",
+          "title": "A file over the size limit is refused",
+          "narrative": "The agent sends a 40 MB file. The tool returns a typed error that names the 25 MB limit, so the agent can tell its user what to do. No job is queued.",
+          "trace": {
+            "title": "Refused at the size limit",
+            "steps": [
+              {"kind": "call", "label": "The agent calls the tool with a large file", "detail": "tools/call summarize_pdf\n{ \"path\": \"archive-40mb.pdf\" }"},
+              {"kind": "response", "label": "The tool returns a typed error", "detail": "{ \"isError\": true, \"error\": \"file_too_large\", \"limit_mb\": 25 }"},
+              {"kind": "assertion", "label": "No job was queued"}
+            ]
+          }
+        },
+        {
+          "id": "s3",
+          "kind": "edge",
+          "title": "Pages in Thai and English",
+          "narrative": "A scanned PDF has Thai pages and English pages. Language is picked per page, so both are read and the summary covers all of them.",
+          "trace": {
+            "title": "Language picked per page",
+            "steps": [
+              {"kind": "call", "label": "The agent calls the tool with a bilingual scan", "detail": "tools/call summarize_pdf\n{ \"path\": \"bilingual-scan.pdf\" }"},
+              {"kind": "output", "label": "The result reports the language of each page", "detail": "pages: [{\"n\":1,\"lang\":\"th\"},{\"n\":2,\"lang\":\"en\"}]"},
+              {"kind": "assertion", "label": "Both languages appear in the summary"}
+            ]
+          }
+        }
+      ]
     }
   ],
   "lenses": {
     "correctness": {
       "status": "pass",
-      "evidence": "unittest: 4 passed, 1 inconclusive."
+      "summary": "Scanned, text and mixed PDFs all give the right summary in the right page order, and bad inputs are refused cleanly on both the web page and the agent tool.",
+      "highlights": [
+        {"title": "Happy path verified end to end", "detail": "A three-page scan went from upload to summary with every page read and in order.", "refs": ["UC1/s1", "UC2/s1"]},
+        {"title": "Bad input is refused, not half-processed", "detail": "A locked file and an oversized file both returned a typed error, with no job queued and nothing stored.", "refs": ["UC1/s2", "UC2/s2"]},
+        {"title": "Unusual files behave", "detail": "A mixed text-and-scan PDF kept its page order, and a Thai-and-English scan was read in both languages.", "refs": ["UC1/s3", "UC2/s3"]}
+      ]
     },
     "quality": {
       "status": "pass",
-      "evidence": "Review round 2: no findings."
+      "summary": "The web page, command line and agent tool share one pipeline, so a fix in one place fixes all three. Errors are typed rather than free text.",
+      "highlights": [
+        {"title": "One pipeline, three front doors", "detail": "OCR and summarizing live in a single module that the API, the command line and the MCP server all call."},
+        {"title": "Failure modes are named", "detail": "Unreadable, password-protected and oversized files each map to their own error code that callers can act on."}
+      ]
     },
     "fit": {
       "status": "pass",
-      "evidence": "Matches the scope report; the basic format is unchanged."
+      "summary": "The work matches the goal in the scope report: scanned PDFs are supported and the basic text format is unchanged.",
+      "highlights": [
+        {"title": "Text PDFs unchanged", "detail": "Text-only files are read without OCR and return exactly the same fields as before."},
+        {"title": "No setting to learn", "detail": "Scanned pages are detected automatically, as decided in the scope report."}
+      ]
     },
     "experience": {
-      "status": "n/a",
-      "evidence": "No UI in this work; output is a text summary."
+      "status": "pass",
+      "summary": "The result page reads clearly on a desktop and on a phone, and every message is available in English and Thai.",
+      "highlights": [
+        {"title": "Responsive layout", "detail": "At 360 px wide the summary and the page list stack in one column with no sideways scrolling.", "refs": ["UC1/s1"]},
+        {"title": "Plain error messages", "detail": "The locked-file message says what happened and what to do next, in both languages.", "refs": ["UC1/s2"]}
+      ],
+      "screenshots": [
+        {"src": "media/shot-s1-desktop.png", "caption": "Result page on a desktop", "viewport": "Desktop 1280px"},
+        {"src": "media/shot-s1-mobile.png", "caption": "Result page on a phone", "viewport": "Mobile 360px"}
+      ]
     },
     "responsibility": {
       "status": "pass",
-      "evidence": "No secrets committed; OCR runs locally with no network calls."
+      "summary": "Uploads are handled locally with no outside calls, nothing sensitive is kept after a refusal, and the change can be switched off without a data migration.",
+      "highlights": [
+        {"title": "Nothing leaves the machine", "detail": "OCR runs locally; no page text is sent to an outside service.", "refs": ["UC1/s1"]},
+        {"title": "Refused uploads leave no trace", "detail": "A locked or oversized file is rejected before it is stored.", "refs": ["UC1/s2", "UC2/s2"]},
+        {"title": "Easy to roll back", "detail": "OCR sits behind one switch; turning it off restores the old text-only behaviour with no data to migrate."}
+      ]
     }
   },
-  "open_items": [
-    "Add a 500-page timing sample so the timing check can run."
-  ],
-  "inconclusive_checks": [
+  "deferred": [
     {
-      "check": "Large-scan timing (500 pages)",
-      "reason": "No sample file on this machine, so the check did not run."
+      "item": "Handwriting recognition",
+      "reason": "OCR for printed text is enough for the reports this tool is used on, and handwriting needs a different model.",
+      "revisit": "People start uploading handwritten notes."
+    },
+    {
+      "item": "Large-scan timing guarantee (500+ pages)",
+      "reason": "No promise is made for very large scans in this release; the limit stays at 25 MB.",
+      "revisit": "A real 500-page sample is available to measure."
     }
-  ],
-  "out_of_scope": [
-    "Handwriting recognition"
   ],
   "skill_eval": {
     "skill_name": "pdf-summary",

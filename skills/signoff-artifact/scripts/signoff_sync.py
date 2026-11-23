@@ -2,6 +2,8 @@
 """signoff_sync: validate and render a `signoff/1` sign-off file (signoff.json) for the dev-flow Sign-off stage.
 
 Stdlib only. Never touches the network. Thai copy is optional and lives in a sibling <stem>.th.json.
+A sign-off page is for finished work: it has three tabs (Overview, Use cases & E2E, Five lenses). Unfinished checks
+block sign-off before this tool runs, so `inconclusive` is rejected rather than rendered.
 
     signoff_sync.py validate  <signoff.json> [--strict]
     signoff_sync.py render    <signoff.json> [-o <out.html>] [--theme NAME|FILE.css] [--fonts local|google] [--dry-run]
@@ -10,10 +12,14 @@ Stdlib only. Never touches the network. Thai copy is optional and lives in a sib
 Exit codes: 0 ok; 1 errors (or warnings under --strict); 2 bad JSON, missing file or missing shared/.
 """
 import argparse
+import base64
 import json
 import logging
 import os
+import re
+import struct
 import sys
+import xml.etree.ElementTree as ET
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlparse
@@ -38,7 +44,7 @@ def _import_core():
 
 core = _import_core()
 if core is not None:
-    from artifact_core import DataError, Finding, DEFAULT_THEME, FONT_MODES, copy_fonts, flatten_text, source_hash, th_usable  # noqa: F401
+    from artifact_core import DataError, Finding, DEFAULT_THEME, FONT_MODES, copy_fonts, source_hash  # noqa: F401
     _Renderer = core.Renderer
 else:
     class DataError(Exception):
@@ -55,14 +61,28 @@ else:
 log = logging.getLogger("signoff_sync")
 
 SCHEMA = "signoff/1"
-VERDICTS = ("ready", "changes-needed", "blocked", "inconclusive")
+VERDICTS = ("ready", "changes-needed", "blocked")
 LENSES = ("correctness", "quality", "fit", "experience", "responsibility")
-LENS_STATUS = ("pass", "concern", "n/a", "inconclusive")
-TEST_STATUS = ("pass", "fail", "inconclusive")
-SEVERITIES = ("blocker", "major", "minor", "nit")
-CLOSED_ACTIONS = ("fixed", "resolved", "no-change")  # any other action leaves a finding open
-GATE_VERDICTS = ("pass", "block", "inconclusive")
+LENS_STATUS = ("pass", "concern", "n/a")
+SCENARIO_KINDS = ("good", "bad", "edge")
+STEP_KINDS = ("request", "call", "command", "response", "output", "assertion", "note")
+OUTBOUND, INBOUND = ("request", "call", "command"), ("response", "output", "assertion")
+GATE_VERDICTS = ("pass", "block")
 EVAL_MODES = ("new", "update")
+MEDIA_EXT = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".svg": "image/svg+xml"}
+MAX_MEDIA_BYTES = 3_000_000
+REMOVED_SECTIONS = {  # section -> why it has no place in a sign-off page
+    "review_rounds": "review rounds are process noise; they belong in REVIEW-n.md / work state",
+    "inconclusive_checks": "a check that could not run blocks sign-off before this page exists",
+    "open_items": "open items block sign-off; list only intentional follow-ups under 'deferred'",
+    "out_of_scope": "renamed: list intentional follow-ups under 'deferred' with a reason",
+}
+REMOVED_FIELDS = {  # (object, field) -> why
+    ("use_cases", "tests"): "test name lists are noise; describe each scenario under 'scenarios' instead",
+    ("use_cases", "commits"): "commit lists are noise; explain what changed under work.repos[].summary",
+    ("use_cases", "review_verdict"): "a use case is shown through its scenarios, not a verdict",
+    ("repos", "commits"): "commit tables are noise; explain what changed in work.repos[].summary",
+}
 
 
 # --------------------------------------------------------------------------- links
@@ -92,6 +112,115 @@ def href_for(link, out_dir):
         return Path(os.path.relpath(target, Path(out_dir).resolve())).as_posix()
     except ValueError:  # another drive on Windows
         return None
+
+
+# --------------------------------------------------------------------------- media (screenshots, diagrams)
+
+class MediaError(ValueError):
+    """A screenshot or diagram file cannot be embedded. `code` is the finding code; the message says what to fix."""
+
+    def __init__(self, code, message):
+        super().__init__(message)
+        self.code = code
+
+
+def image_size(data, ext):
+    """(width, height) read from the file header of a png, jpeg or webp; None when the header is not valid."""
+    try:
+        if ext == ".png" and data[:8] == b"\x89PNG\r\n\x1a\n":
+            return struct.unpack(">II", data[16:24])
+        if ext in (".jpg", ".jpeg") and data[:2] == b"\xff\xd8":
+            i = 2
+            while i + 9 < len(data):
+                if data[i] != 0xFF:
+                    i += 1
+                    continue
+                marker = data[i + 1]
+                if marker == 0xFF or marker == 0x01 or 0xD0 <= marker <= 0xD8:
+                    i += 1 if marker == 0xFF else 2
+                    continue
+                if marker in (0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF):
+                    height, width = struct.unpack(">HH", data[i + 5:i + 9])
+                    return width, height
+                i += 2 + struct.unpack(">H", data[i + 2:i + 4])[0]
+        if ext == ".webp" and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+            chunk = data[12:16]
+            if chunk == b"VP8X":
+                return 1 + int.from_bytes(data[24:27], "little"), 1 + int.from_bytes(data[27:30], "little")
+            if chunk == b"VP8 ":
+                width, height = struct.unpack("<HH", data[26:30])
+                return width & 0x3FFF, height & 0x3FFF
+            if chunk == b"VP8L":
+                bits = int.from_bytes(data[21:25], "little")
+                return (bits & 0x3FFF) + 1, ((bits >> 14) & 0x3FFF) + 1
+    except (struct.error, IndexError):
+        return None
+    return None
+
+
+def _number(value):
+    match = re.match(r"^\s*([0-9]+(?:\.[0-9]+)?)\s*(?:px)?\s*$", value or "")
+    return float(match.group(1)) if match else None
+
+
+def load_media(root, src):
+    """Read one workspace-confined media file. Returns {'kind': 'svg'|'raster', 'mime', 'width', 'height', 'svg' | 'data', 'problems'}.
+    Raises MediaError(code, message) for an unsafe path, a bad extension, a missing or oversized file, or content that is not what its extension says."""
+    target = core.resolve_rel_path(root, src)
+    if target is None:
+        raise MediaError("bad-media", f"{src!r:.80} is not a safe path. Use a relative path inside the workspace (no '..', no absolute path, no scheme, no backslash).")
+    ext = target.suffix.lower()
+    if ext not in MEDIA_EXT:
+        raise MediaError("bad-media", f"{src} must be one of {', '.join(sorted(MEDIA_EXT))}.")
+    if not target.is_file():
+        raise MediaError("media-missing", f"{src} does not exist (checked relative to {root}). Add the file; it is embedded into the page.")
+    if target.stat().st_size > MAX_MEDIA_BYTES:
+        raise MediaError("media-too-large", f"{src} is larger than {MAX_MEDIA_BYTES // 1_000_000} MB. Crop or compress it.")
+    data = target.read_bytes()
+    if ext == ".svg":
+        try:
+            clean, problems = core.sanitize_svg(data.decode("utf-8"))
+        except UnicodeDecodeError:
+            raise MediaError("bad-media", f"{src} is not UTF-8 text.") from None
+        if not clean:
+            raise MediaError("bad-media", f"{src} is not a usable SVG: {'; '.join(problems)}.")
+        root_el = ET.fromstring(clean)
+        width, height = _number(root_el.get("width")), _number(root_el.get("height"))
+        box = (root_el.get("viewBox") or "").replace(",", " ").split()
+        if len(box) == 4 and all(_number(v) is not None for v in box):
+            width, height = _number(box[2]), _number(box[3])
+        if not width or not height:
+            raise MediaError("bad-media", f"{src} needs a viewBox (or numeric width and height) so it can be scaled.")
+        return {"kind": "svg", "mime": MEDIA_EXT[ext], "width": width, "height": height, "svg": clean, "problems": problems}
+    size = image_size(data, ext)
+    if not size or not all(size):
+        raise MediaError("bad-media", f"{src} is not a valid {ext[1:]} image (the file header does not match its extension).")
+    return {"kind": "raster", "mime": MEDIA_EXT[ext], "width": size[0], "height": size[1], "data": data, "problems": []}
+
+
+def scope_svg(clean, prefix, caption):
+    """The sanitized SVG ready to inline: ids prefixed (many SVGs share one page), a <title> and role=img, no fixed width/height."""
+    root_el = ET.fromstring(clean)
+    box = (root_el.get("viewBox") or "").replace(",", " ").split()
+    if len(box) != 4:
+        root_el.set("viewBox", f"0 0 {_number(root_el.get('width')):g} {_number(root_el.get('height')):g}")
+    for attr in ("width", "height"):
+        root_el.attrib.pop(attr, None)
+    root_el.set("role", "img")
+    title_tag = f"{{{core.SVG_NS}}}title"
+    if not any(child.tag == title_tag for child in root_el):
+        title = ET.Element(title_tag)
+        title.text = caption
+        root_el.insert(0, title)
+    for element in root_el.iter():
+        for attr, value in list(element.attrib.items()):
+            if attr == "id":
+                element.set(attr, prefix + value)
+            elif "url(#" in value:
+                element.set(attr, re.sub(r"url\(\s*#", f"url(#{prefix}", value))
+            elif attr.split("}")[-1] == "href" and value.startswith("#"):  # not fill="#FAF9F5": only references
+                element.set(attr, "#" + prefix + value[1:])
+    return ET.tostring(root_el, encoding="unicode")
 
 
 # --------------------------------------------------------------------------- validation
@@ -125,6 +254,10 @@ class Checker:
 
     def enum(self, parent, key, allowed, where, required=True):
         value = self.get(parent, key, str, where, required)
+        if value == "inconclusive":
+            self.error("inconclusive-not-allowed", f"{where}.{key}", "a sign-off page is for finished work. An inconclusive check blocks sign-off: "
+                       "run it, or defer it under 'deferred' with a reason, before generating this page.")
+            return None
         if value is not None and value not in allowed:
             self.error("bad-status", f"{where}.{key}", f"'{value}' is not one of {', '.join(allowed)}.")
             return None
@@ -152,135 +285,170 @@ class Checker:
                 self.error("bad-shape", f"{where}.{key}[{index}]", f"must be an object, found {item!r:.60}.")
         return good
 
+    def removed(self, parent, group, where):
+        for (owner, field), why in REMOVED_FIELDS.items():
+            if owner == group and field in parent:
+                self.error("removed-field", f"{where}.{field}", f"'{field}' is not part of the sign-off page: {why}.")
+
+    def media(self, item, where, viewport):
+        """Check one {src, caption[, viewport]} item and that its file can be embedded."""
+        self.get(item, "caption", str, where)
+        if viewport:
+            self.get(item, "viewport", str, where)
+        src = self.get(item, "src", str, where)
+        if src is None:
+            return
+        try:
+            loaded = load_media(self.root, src)
+        except MediaError as exc:
+            self.error(exc.code, f"{where}.src", str(exc))
+            return
+        if loaded["problems"]:
+            self.warn("svg-sanitized", f"{where}.src", f"{src}: {'; '.join(loaded['problems'][:3])}. These parts are stripped when the page is built.")
+
 
 def check_work(c, data):
     work = c.get(data, "work", dict, "$")
     if work is None:
-        return {}, set()
+        return {}
     for key in ("slug", "title", "branch"):
         c.get(work, key, str, "work")
     c.enum(work, "verdict", VERDICTS, "work")
-    shas = set()
-    repos = c.objects(work, "repos", "work")
+    repos, names = c.objects(work, "repos", "work"), set()
     if not repos:
         c.error("missing-field", "work.repos", "at least one repository is required.")
     for i, repo in repos:
         where = f"work.repos[{i}]"
-        c.get(repo, "name", str, where)
-        for key in ("branch", "base_commit"):
-            c.get(repo, key, str, where, required=False)
-        for j, commit in c.objects(repo, "commits", where):
-            sha = c.get(commit, "sha", str, f"{where}.commits[{j}]")
-            c.get(commit, "message", str, f"{where}.commits[{j}]")
-            shas.add(sha)
+        name = c.get(repo, "name", str, where)
+        if name in names:
+            c.error("duplicate-id", f"{where}.name", f"repository '{name}' appears more than once.")
+        names.add(name)
+        c.removed(repo, "repos", where)
+        c.get(repo, "branch", str, where, required=False)
+        c.get(repo, "summary", str, where)
+        highlights = c.get(repo, "highlights", list, where, required=False)
+        for j, text in enumerate(highlights or []):
+            if not isinstance(text, str) or not text.strip():
+                c.error("bad-shape", f"{where}.highlights[{j}]", f"must be a non-blank string, found {text!r:.60}.")
+        tests = c.get(repo, "unit_tests", dict, where, required=False)
+        if tests is not None:
+            passed, total = tests.get("passed"), tests.get("total")
+            ints = all(isinstance(n, int) and not isinstance(n, bool) for n in (passed, total))
+            if not ints or passed < 0 or total < 1 or passed > total:
+                c.error("bad-shape", f"{where}.unit_tests", f"needs integers 0 <= passed <= total and total >= 1, found {tests!r:.60}.")
+            elif passed < total and work.get("verdict") == "ready":
+                c.warn("ready-with-failing-tests", f"{where}.unit_tests", f"verdict is 'ready' but only {passed} of {total} unit tests pass.")
     for i, item in c.objects(work, "scope_links", "work", required=False):
         c.get(item, "label", str, f"work.scope_links[{i}]")
         if c.get(item, "path_or_url", str, f"work.scope_links[{i}]") is not None:
             c.link(item["path_or_url"], f"work.scope_links[{i}].path_or_url")
-    return work, {s for s in shas if s}
+    return work
 
 
-def check_use_cases(c, data, shas):
-    seen = set()
+def check_trace(c, trace, where):
+    c.get(trace, "title", str, where, required=False)
+    steps = c.objects(trace, "steps", where)
+    if not steps:
+        c.error("missing-field", f"{where}.steps", "a trace needs at least one step.")
+    for j, step in steps:
+        swhere = f"{where}.steps[{j}]"
+        c.enum(step, "kind", STEP_KINDS, swhere)
+        c.get(step, "label", str, swhere)
+        c.get(step, "detail", str, swhere, required=False)
+    return len(steps)
+
+
+def check_scenario(c, scenario, where):
+    c.enum(scenario, "kind", SCENARIO_KINDS, where)
+    c.get(scenario, "title", str, where)
+    c.get(scenario, "narrative", str, where)
+    evidence = 0
+    for k, shot in c.objects(scenario, "screenshots", where, required=False):
+        c.media(shot, f"{where}.screenshots[{k}]", viewport=True)
+        evidence += 1
+    diagram = c.get(scenario, "diagram", dict, where, required=False)
+    if diagram is not None:
+        c.media(diagram, f"{where}.diagram", viewport=False)
+        evidence += 1
+    trace = c.get(scenario, "trace", dict, where, required=False)
+    if trace is not None:
+        evidence += check_trace(c, trace, f"{where}.trace")
+    if not evidence:
+        c.error("no-evidence", where, "a scenario needs observable evidence: at least one screenshot, a flow diagram, or E2E trace steps.")
+
+
+def check_use_cases(c, data):
+    """Returns the set of 'UC/scenario' ids, for lens references."""
+    seen, refs = set(), set()
     for i, uc in c.objects(data, "use_cases", "$"):
         where = f"use_cases[{i}]"
         uc_id = c.get(uc, "id", str, where)
         if uc_id in seen:
             c.error("duplicate-id", where, f"use case id '{uc_id}' appears more than once. Ids must be unique.")
         seen.add(uc_id)
+        c.removed(uc, "use_cases", where)
         for key in ("title", "summary"):
             c.get(uc, key, str, where)
-        c.enum(uc, "review_verdict", VERDICTS, where)
-        commits = c.get(uc, "commits", list, where)
-        for sha in commits or []:
-            if not isinstance(sha, str) or not sha.strip():
-                c.error("bad-shape", f"{where}.commits", f"each commit must be a non-blank string, found {sha!r:.40}.")
-            elif not any(known.startswith(sha) or sha.startswith(known) for known in shas):
-                c.warn("unknown-commit", f"{where}.commits", f"{sha} is not listed in any work.repos[].commits. Add it there or fix the sha.")
-        tests = c.objects(uc, "tests", where)
-        for j, test in tests:
-            c.get(test, "name", str, f"{where}.tests[{j}]")
-            c.enum(test, "status", TEST_STATUS, f"{where}.tests[{j}]")
-            c.get(test, "evidence", str, f"{where}.tests[{j}]")
+        scenarios = c.objects(uc, "scenarios", where)
+        if not scenarios:
+            c.error("missing-field", f"{where}.scenarios", "every use case needs at least one scenario (good, bad or edge).")
+        sids = set()
+        for j, scenario in scenarios:
+            swhere = f"{where}.scenarios[{j}]"
+            sid = c.get(scenario, "id", str, swhere)
+            if sid in sids:
+                c.error("duplicate-id", f"{swhere}.id", f"scenario id '{sid}' appears more than once in {uc_id}.")
+            sids.add(sid)
+            refs.add(f"{uc_id}/{sid}")
+            check_scenario(c, scenario, swhere)
+    return refs
 
 
-def is_open_blocker(finding):
-    return finding.get("severity") == "blocker" and finding.get("action") not in CLOSED_ACTIONS
-
-
-def check_rounds(c, data):
-    open_blockers, numbers = [], set()
-    for i, rnd in c.objects(data, "review_rounds", "$"):
-        where = f"review_rounds[{i}]"
-        number = rnd.get("round")
-        if not isinstance(number, int) or isinstance(number, bool) or number < 1:
-            c.error("bad-shape", f"{where}.round", f"must be a positive integer, found {number!r:.40}.")
-        elif number in numbers:
-            c.error("duplicate-id", f"{where}.round", f"round {number} appears more than once.")
-        else:
-            numbers.add(number)
-        reviewer = c.get(rnd, "reviewer", dict, where)
-        if reviewer is not None:
-            for key in ("name", "vendor"):
-                c.get(reviewer, key, str, f"{where}.reviewer")
-            c.get(reviewer, "mode", str, f"{where}.reviewer", required=False)
-        c.enum(rnd, "verdict", VERDICTS, where)
-        for key in ("report_ref", "review_ref"):
-            if c.get(rnd, key, str, where, required=False) is not None:
-                c.link(rnd[key], f"{where}.{key}")
-        for j, finding in c.objects(rnd, "findings", where):
-            fwhere = f"{where}.findings[{j}]"
-            c.get(finding, "id", str, fwhere)
-            c.enum(finding, "severity", SEVERITIES, fwhere)
-            c.enum(finding, "lens", LENSES, fwhere)
-            for key in ("summary", "action", "evidence"):
-                c.get(finding, key, str, fwhere)
-            c.get(finding, "reason", str, fwhere, required=False)
-            if is_open_blocker(finding):
-                open_blockers.append(finding.get("id", fwhere))
-    return open_blockers
-
-
-def check_lenses(c, data):
-    """Returns the lenses whose status is `inconclusive`. Duplicate keys cannot survive json.loads, so read_signoff
-    flags them separately (see duplicate_lens_keys)."""
+def check_lenses(c, data, refs):
+    """Duplicate keys cannot survive json.loads, so read_signoff flags them separately (see duplicate_lens_keys)."""
     lenses = c.get(data, "lenses", dict, "$")
-    inconclusive = []
     if lenses is None:
-        return inconclusive
+        return
     for name in LENSES:
         if name not in lenses:
-            c.error("missing-lens", f"lenses.{name}", "all 5 lenses are required. Add it with a status and evidence.")
+            c.error("missing-lens", f"lenses.{name}", "all 5 lenses are required. Add it with a status and a summary.")
     for name in lenses:
         if name not in LENSES:
             c.error("unknown-lens", f"lenses.{name}", f"'{name}' is not one of {', '.join(LENSES)}.")
     for name in LENSES:
         if name not in lenses:
             continue
-        lens = lenses[name]
-        where = f"lenses.{name}"
+        lens, where = lenses[name], f"lenses.{name}"
         if not isinstance(lens, dict):
-            c.error("bad-shape", where, "must be an object {status, evidence}.")
+            c.error("bad-shape", where, "must be an object {status, summary, highlights}.")
             continue
         status = c.enum(lens, "status", LENS_STATUS, where)
-        c.get(lens, "evidence", str, where)
+        c.get(lens, "summary", str, where)
         c.get(lens, "reason", str, where, required=False)
-        if status == "n/a" and name != "experience" and not str(lens.get("reason") or "").strip():
-            c.error("na-no-reason", where, "'n/a' is only allowed for experience, or with a non-blank 'reason'.")
-        if status == "inconclusive":
-            inconclusive.append(name)
-    return inconclusive
+        if status == "n/a" and not str(lens.get("reason") or "").strip():
+            c.error("na-no-reason", where, "'n/a' needs a non-blank 'reason' (it is shown to the reader as the explanation).")
+        highlights = c.objects(lens, "highlights", where, required=status != "n/a")
+        if status not in (None, "n/a") and not highlights:
+            c.error("missing-field", f"{where}.highlights", "a lens that applies needs at least one evidence highlight.")
+        for j, item in highlights:
+            hwhere = f"{where}.highlights[{j}]"
+            c.get(item, "title", str, hwhere)
+            c.get(item, "detail", str, hwhere)
+            for k, ref in enumerate(c.get(item, "refs", list, hwhere, required=False) or []):
+                if ref not in refs:
+                    c.error("bad-ref", f"{hwhere}.refs[{k}]", f"{ref!r:.60} is not a scenario. Use 'UC-id/scenario-id', for example 'UC1/s1'.")
+        for k, shot in c.objects(lens, "screenshots", where, required=False):
+            c.media(shot, f"{where}.screenshots[{k}]", viewport=True)
 
 
-def check_tail(c, data):
-    for key in ("open_items", "out_of_scope"):
-        items = c.get(data, key, list, "$")
-        for index, item in enumerate(items or []):
-            if not isinstance(item, str) or not item.strip():
-                c.error("bad-shape", f"{key}[{index}]", f"must be a non-blank string, found {item!r:.60}.")
-    for i, item in c.objects(data, "inconclusive_checks", "$"):
-        for key in ("check", "reason"):
-            c.get(item, key, str, f"inconclusive_checks[{i}]")
+def check_deferred(c, data):
+    for i, item in c.objects(data, "deferred", "$"):
+        for key in ("item", "reason"):
+            c.get(item, key, str, f"deferred[{i}]")
+        c.get(item, "revisit", str, f"deferred[{i}]", required=False)
+
+
+def check_skill_eval(c, data):
     skill = c.get(data, "skill_eval", dict, "$", required=False)
     if skill is None:
         return
@@ -326,29 +494,26 @@ def read_signoff(path):
 
 
 def validate_data(data, root, raw_text=""):
-    """All findings for a parsed signoff.json. `root` is the workspace folder that relative links must stay inside."""
+    """All findings for a parsed signoff.json. `root` is the workspace folder that relative links and media must stay inside."""
     c = Checker(root)
     if data.get("schema") != SCHEMA:
         c.error("bad-schema", "schema", f"must be '{SCHEMA}', found {data.get('schema')!r:.40}.")
+    for section, why in REMOVED_SECTIONS.items():
+        if section in data:
+            c.error("removed-section", section, f"'{section}' is not part of the sign-off page: {why}.")
     c.get(data, "generated_at", str, "$")
-    work, shas = check_work(c, data)
+    check_work(c, data)
     summary = c.get(data, "summary", dict, "$")
-    for key in ("goal", "outcome"):
-        if summary is not None:
-            c.get(summary, key, str, "summary")
     if summary is not None:
+        for key in ("goal", "outcome"):
+            c.get(summary, key, str, "summary")
         c.get(summary, "highlight", str, "summary", required=False)
-    check_use_cases(c, data, shas)
-    open_blockers = check_rounds(c, data)
-    inconclusive_lenses = check_lenses(c, data)
+    refs = check_use_cases(c, data)
+    check_lenses(c, data, refs)
     for name in duplicate_lens_keys(raw_text):
         c.error("duplicate-lens", f"lenses.{name}", "lens appears more than once. Keep one entry.")
-    check_tail(c, data)
-    if work.get("verdict") == "ready":
-        if open_blockers:
-            c.warn("ready-with-open-blocker", "work.verdict", f"verdict is 'ready' but blocker findings are still open: {', '.join(open_blockers)}.")
-        if inconclusive_lenses:
-            c.warn("ready-with-inconclusive", "work.verdict", f"verdict is 'ready' but these lenses are inconclusive: {', '.join(inconclusive_lenses)}.")
+    check_deferred(c, data)
+    check_skill_eval(c, data)
     return c.findings
 
 
@@ -360,35 +525,48 @@ def th_path(path):
 
 def build_entries(data):
     """{key: {dotted.path: english}}: the translatable prose, grouped so one edit makes one entry stale.
-    Ids, shas, names, statuses, verdicts, paths and commit messages are never translated."""
+    Ids, names, statuses, verdicts, viewports, paths and trace payloads (`detail`) are never translated."""
     def collect(**fields):
         return {k: v for k, v in fields.items() if isinstance(v, str) and v.strip()}
 
     def objects(items):
-        return [i for i in items if isinstance(i, dict)]
+        return [i for i in items if isinstance(i, dict)] if isinstance(items, list) else []
+
+    def media_captions(items, prefix):
+        return {f"{prefix}.{k}.caption": m.get("caption") for k, m in enumerate(objects(items))}
 
     entries = {}
     work = data.get("work") if isinstance(data.get("work"), dict) else {}
-    entries["work"] = collect(title=work.get("title"), **{f"scope_links.{i}.label": s.get("label")
-                              for i, s in enumerate(work.get("scope_links") or []) if isinstance(s, dict)})
+    entries["work"] = collect(title=work.get("title"), **{f"scope_links.{i}.label": s.get("label") for i, s in enumerate(objects(work.get("scope_links")))})
     summary = data.get("summary") if isinstance(data.get("summary"), dict) else {}
     entries["summary"] = collect(goal=summary.get("goal"), outcome=summary.get("outcome"), highlight=summary.get("highlight"))
-    for uc in objects(data.get("use_cases") or []):
+    for repo in objects(work.get("repos")):
+        fields = {"summary": repo.get("summary")}
+        highlights = repo.get("highlights") if isinstance(repo.get("highlights"), list) else []
+        fields.update({f"highlights.{j}": text for j, text in enumerate(highlights)})
+        entries[f"repo.{repo.get('name')}"] = collect(**fields)
+    for uc in objects(data.get("use_cases")):
         fields = {"title": uc.get("title"), "summary": uc.get("summary")}
-        fields.update({f"tests.{j}.evidence": t.get("evidence") for j, t in enumerate(uc.get("tests") or []) if isinstance(t, dict)})
+        for j, sc in enumerate(objects(uc.get("scenarios"))):
+            base = f"scenarios.{j}"
+            fields.update({f"{base}.title": sc.get("title"), f"{base}.narrative": sc.get("narrative")})
+            fields.update(media_captions(sc.get("screenshots"), f"{base}.screenshots"))
+            if isinstance(sc.get("diagram"), dict):
+                fields[f"{base}.diagram.caption"] = sc["diagram"].get("caption")
+            trace = sc.get("trace") if isinstance(sc.get("trace"), dict) else {}
+            fields[f"{base}.trace.title"] = trace.get("title")
+            fields.update({f"{base}.trace.steps.{m}.label": s.get("label") for m, s in enumerate(objects(trace.get("steps")))})
         entries[f"uc.{uc.get('id')}"] = collect(**fields)
-    for rnd in objects(data.get("review_rounds") or []):
-        fields = {}
-        for j, f in enumerate(rnd.get("findings") or []):
-            if isinstance(f, dict):
-                fields.update({f"findings.{j}.{k}": f.get(k) for k in ("summary", "action", "evidence", "reason")})
-        entries[f"round.{rnd.get('round')}"] = collect(**fields)
     lenses = data.get("lenses") if isinstance(data.get("lenses"), dict) else {}
-    entries["lenses"] = collect(**{f"{n}.{k}": lenses[n].get(k) for n in LENSES if isinstance(lenses.get(n), dict) for k in ("evidence", "reason")})
-    entries["open_items"] = collect(**{str(i): t for i, t in enumerate(data.get("open_items") or [])})
-    entries["out_of_scope"] = collect(**{str(i): t for i, t in enumerate(data.get("out_of_scope") or [])})
-    entries["inconclusive_checks"] = collect(**{f"{i}.{k}": c.get(k) for i, c in enumerate(data.get("inconclusive_checks") or [])
-                                                if isinstance(c, dict) for k in ("check", "reason")})
+    fields = {}
+    for name in LENSES:
+        lens = lenses.get(name) if isinstance(lenses.get(name), dict) else {}
+        fields.update({f"{name}.summary": lens.get("summary"), f"{name}.reason": lens.get("reason")})
+        for j, item in enumerate(objects(lens.get("highlights"))):
+            fields.update({f"{name}.highlights.{j}.title": item.get("title"), f"{name}.highlights.{j}.detail": item.get("detail")})
+        fields.update(media_captions(lens.get("screenshots"), f"{name}.screenshots"))
+    entries["lenses"] = collect(**fields)
+    entries["deferred"] = collect(**{f"{i}.{k}": item.get(k) for i, item in enumerate(objects(data.get("deferred"))) for k in ("item", "reason", "revisit")})
     skill = data.get("skill_eval") if isinstance(data.get("skill_eval"), dict) else {}
     entries["skill_eval"] = collect(fallback_note=skill.get("fallback_note"))
     return {key: text for key, text in entries.items() if text}
@@ -413,8 +591,9 @@ def th_findings(data, path):
 
 # --------------------------------------------------------------------------- rendering
 
-STATUS_CLASS = {"pass": "st-pass", "ready": "st-pass", "fail": "st-block", "block": "st-block", "blocked": "st-block",
-                "concern": "st-concern", "changes-needed": "st-concern", "inconclusive": "st-inconclusive"}
+PILL_CLASS = {"pass": "pass", "ready": "pass", "concern": "concern", "changes-needed": "concern", "block": "block", "blocked": "block", "n/a": "na"}
+PILL_LABEL = {"pass": "so_st_pass", "concern": "so_st_concern", "block": "so_st_block", "n/a": "so_st_na",
+              "ready": "so_v_ready", "changes-needed": "so_v_changes_needed", "blocked": "so_v_blocked"}
 
 
 class Signoff(_Renderer):
@@ -422,12 +601,14 @@ class Signoff(_Renderer):
         super().__init__(template_dirs=(TEMPLATES,), **kwargs)
         self.data, self.root, self.out_dir = data, Path(root), Path(out_dir)
         self.entries, self.th_text = build_entries(data), th or {}
+        self.media_count = 0
 
-    def chip(self, status, label_key, big=False):
-        return self.part("chip", cls=STATUS_CLASS[status], extra=" so-verdict" if big else "", label=self.ui(label_key))
+    # --- small pieces
+    def plain(self, value):
+        return core.esc(str(value))
 
-    def verdict(self, value, big=False):
-        return self.chip(value, "so_v_" + value.replace("-", "_"), big)
+    def pill(self, status, big=False):
+        return self.part("pill", cls=PILL_CLASS[status], size=" big" if big else "", label=self.ui(PILL_LABEL[status]))
 
     def ref(self, value, label=None, label_html=None):
         """A link only when it passes the same check as validation; otherwise plain escaped text.
@@ -437,76 +618,60 @@ class Signoff(_Renderer):
         href = href_for(link, self.out_dir) if link else None
         return f'<a class="ref" href="{core.esc(href, quote=True)}">{text}</a>' if href else text
 
-    def plain(self, value):
-        return core.esc(str(value))
+    def paragraphs(self, key, path):
+        return f"<p>{self.tx(key, path)}</p>" if self.entries.get(key, {}).get(path) else ""
 
-    def lens_row(self, name, lens):
-        status = lens["status"]
-        chip = f'<span class="so-na">{self.ui("so_st_na")}</span>' if status == "n/a" else self.chip(status, "so_st_" + status)
-        reason = f' <em>{self.tx("lenses", f"{name}.reason")}</em>' if lens.get("reason") else ""
-        return self.part("lens_row", lens=self.ui("so_lens_" + name), status=chip,
-                         evidence=self.tx("lenses", f"{name}.evidence"), reason=reason)
+    def expand(self):
+        return self.part("expand_button", label=core.esc(self.ui_plain("diagram.expand"), quote=True))
 
-    def repos(self):
+    def figure(self, item, key, path, viewport=False):
+        """A screenshot or diagram: inline SVG (a raster is wrapped in one) so the shared viewer can zoom it; caption underneath."""
+        loaded = load_media(self.root, item["src"])
+        self.media_count += 1
+        caption = item["caption"]
+        if loaded["kind"] == "svg":
+            svg = scope_svg(loaded["svg"], f"m{self.media_count}-", caption)
+        else:
+            uri = f"data:{loaded['mime']};base64,{base64.b64encode(loaded['data']).decode('ascii')}"
+            w, h = loaded["width"], loaded["height"]
+            svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" role="img"><title>{core.esc(caption)}</title>'
+                   f'<image href="{uri}" width="{w}" height="{h}"/></svg>')
+        frame = self.part("diagram", maxw=int(min(loaded["width"], 1000)), svg=svg, expand=self.expand())
+        badge = f'<span class="so-vp">{self.plain(item["viewport"])}</span>' if viewport and item.get("viewport") else ""
+        return self.part("figure", grow=int(min(loaded["width"], 1000)), basis=int(max(260, min(560, loaded["width"] * 0.44))), figure=frame, badge=badge, caption=self.tx(key, path))
+
+    def shots(self, items, key, prefix):
+        figures = "".join(self.figure(shot, key, f"{prefix}.{k}.caption", viewport=True) for k, shot in enumerate(items))
+        return f'<div class="so-shots">{figures}</div>' if figures else ""
+
+    # --- overview
+    def repo_cards(self):
         out = []
         for repo in self.data["work"]["repos"]:
-            meta = "".join(f"<span>{self.ui(label)}: <code>{self.plain(repo[key])}</code></span>"
-                           for key, label in (("branch", "so_branch"), ("base_commit", "so_base")) if repo.get(key))
-            rows = "".join(f'<tr><td class="so-sha">{self.plain(c["sha"])}</td><td>{self.plain(c["message"])}</td></tr>' for c in repo["commits"])
-            out.append(self.part("repo", name=self.plain(repo["name"]), meta=meta, rows=rows))
+            key = f"repo.{repo['name']}"
+            highlights = repo.get("highlights") or []
+            areas = (f'<div class="so-lbl">{self.ui("so_key_areas")}</div><ul class="so-areas">'
+                     + "".join(f"<li>{self.tx(key, f'highlights.{j}')}</li>" for j in range(len(highlights))) + "</ul>") if highlights else ""
+            tests = repo.get("unit_tests")
+            if tests:
+                ok = tests["passed"] == tests["total"]
+                line = self.ui_fmt("so_unit_all" if ok else "so_unit_some", passed=tests["passed"], total=tests["total"])
+                unit = f'<p class="so-unit{"" if ok else " warn"}">{line}</p>'
+            else:
+                unit = ""
+            branch = f'<code class="so-branch">{self.plain(repo["branch"])}</code>' if repo.get("branch") else ""
+            out.append(self.part("repo", name=self.plain(repo["name"]), branch=branch, summary=self.tx(key, "summary"), areas=areas, unit=unit))
         return "".join(out)
 
-    def use_cases(self):
+    def deferred(self):
+        items = self.data["deferred"]
+        if not items:
+            return f'<p class="so-empty">{self.ui("so_none_deferred")}</p>'
         out = []
-        for uc in self.data["use_cases"]:
-            key, tests = f"uc.{uc['id']}", uc["tests"]
-            counts = {s: sum(1 for t in tests if t["status"] == s) for s in TEST_STATUS}
-            rows = "".join(f'<tr><td>{self.plain(t["name"])}</td><td>{self.chip(t["status"], "so_st_" + t["status"])}</td>'
-                           f'<td>{self.tx(key, f"tests.{j}.evidence")}</td></tr>' for j, t in enumerate(tests))
-            out.append(self.part(
-                "uc", anchor=core.esc(uc["id"], quote=True), title=f'{self.plain(uc["id"])}: {self.tx(key, "title")}',
-                verdict_label=self.ui("so_review_verdict"), verdict_chip=self.verdict(uc["review_verdict"]), summary=self.tx(key, "summary"),
-                commits=" ".join(f'<code class="so-sha">{self.plain(c)}</code>' for c in uc["commits"]) or self.ui("so_none"),
-                tests_summary=self.ui_fmt("so_tests_summary", passed=counts["pass"], failed=counts["fail"], inconclusive=counts["inconclusive"]),
-                tests=rows))
-        return "".join(out) or self.plain_none()
-
-    def plain_none(self):
-        return f"<p>{self.ui('so_none')}</p>"
-
-    def rounds(self):
-        out = []
-        for rnd in self.data["review_rounds"]:
-            key, who = f"round.{rnd['round']}", rnd["reviewer"]
-            reviewer = f'{self.plain(who["name"])} ({self.plain(who["vendor"])}{", " + self.plain(who["mode"]) if who.get("mode") else ""})'
-            refs = "".join(f'<span>{self.ui(label)}: {self.ref(rnd[k])}</span>' for k, label in (("report_ref", "so_report"), ("review_ref", "so_review")) if rnd.get(k))
-            findings = rnd["findings"]
-            rows = "".join(
-                f'<tr><td>{self.plain(f["id"])}: {self.tx(key, f"findings.{j}.summary")}</td>'
-                f'<td class="so-nw"><span class="so-sev">{self.ui("so_sev_" + f["severity"])}</span></td><td class="so-nw">{self.ui("so_lens_" + f["lens"])}</td>'
-                f'<td class="so-nw">{self.tx(key, f"findings.{j}.action")}</td><td>{self.tx(key, f"findings.{j}.evidence")}'
-                f'{" <em>" + self.tx(key, f"findings.{j}.reason") + "</em>" if f.get("reason") else ""}</td></tr>' for j, f in enumerate(findings))
-            out.append(self.part("round", number=self.plain(rnd["round"]), verdict_chip=self.verdict(rnd["verdict"]), reviewer=reviewer, refs=refs,
-                                 findings=self.part("findings_table", rows=rows) if findings else f"<p>{self.ui('so_no_findings')}</p>"))
-        return "".join(out) or self.plain_none()
-
-    def inconclusive(self):
-        """Dedicated amber section: checks that could not run. Never merged into passed tests."""
-        rows = []
-        for i, item in enumerate(self.data["inconclusive_checks"]):
-            rows.append(f'<tr><td>{self.ui("so_src_check")}</td><td>{self.tx("inconclusive_checks", f"{i}.check")}</td><td>{self.tx("inconclusive_checks", f"{i}.reason")}</td></tr>')
-        for uc in self.data["use_cases"]:
-            for j, test in enumerate(uc["tests"]):
-                if test["status"] == "inconclusive":
-                    rows.append(f'<tr><td>{self.ui("so_src_test")}</td><td>{self.plain(uc["id"])}: {self.plain(test["name"])}</td><td>{self.tx("uc." + uc["id"], f"tests.{j}.evidence")}</td></tr>')
-        for name in LENSES:
-            lens = self.data["lenses"][name]
-            if lens["status"] == "inconclusive":
-                rows.append(f'<tr><td>{self.ui("so_src_lens")}</td><td>{self.ui("so_lens_" + name)}</td><td>{self.tx("lenses", f"{name}.evidence")}</td></tr>')
-        return self.part("inconclusive_table", rows="".join(rows)) if rows else self.plain_none()
-
-    def bullets(self, key, items):
-        return "<ul>" + "".join(f"<li>{self.tx(key, str(i))}</li>" for i in range(len(items))) + "</ul>" if items else self.plain_none()
+        for i, item in enumerate(items):
+            revisit = f'<p class="so-sub"><strong>{self.ui("so_revisit")}:</strong> {self.tx("deferred", f"{i}.revisit")}</p>' if item.get("revisit") else ""
+            out.append(self.part("deferred_item", item=self.tx("deferred", f"{i}.item"), reason=self.tx("deferred", f"{i}.reason"), revisit=revisit))
+        return '<ul class="so-deferred">' + "".join(out) + "</ul>"
 
     def skill_eval(self):
         skill = self.data.get("skill_eval")
@@ -514,25 +679,109 @@ class Signoff(_Renderer):
             return ""
         arms = ", ".join(self.plain(a) if isinstance(a, str) else self.plain("; ".join(f"{k}: {v}" for k, v in a.items())) for a in skill["arms"]) or self.ui("so_none")
         note = f'<p><strong>{self.ui("so_fallback")}:</strong> {self.tx("skill_eval", "fallback_note")}</p>' if skill.get("fallback_note") else ""
-        return self.part("skill_eval", gate_chip=self.chip(skill["gate_verdict"], "so_st_" + skill["gate_verdict"]),
-                         skill_name=self.plain(skill["skill_name"]), mode=self.plain(skill["mode"]), reference=self.plain(skill["reference"]),
-                         results=self.ref(skill["results_link"]), arms=arms, fallback=note)
+        return self.part("skill_eval", gate=self.pill(skill["gate_verdict"]), skill_name=self.plain(skill["skill_name"]), mode=self.plain(skill["mode"]),
+                         reference=self.plain(skill["reference"]), results=self.ref(skill["results_link"]), arms=arms, fallback=note)
+
+    # --- use cases
+    def trace(self, trace, key, base):
+        rows = []
+        for m, step in enumerate(trace["steps"]):
+            direction = "out" if step["kind"] in OUTBOUND else "in" if step["kind"] in INBOUND else "note"
+            detail = f'<pre class="so-code">{self.plain(step["detail"])}</pre>' if step.get("detail") else ""
+            rows.append(self.part("step", direction=direction, kind=self.ui("so_step_" + step["kind"]), label=self.tx(key, f"{base}.steps.{m}.label"), detail=detail))
+        title = f'<div class="so-trace-title">{self.tx(key, f"{base}.title")}</div>' if trace.get("title") else ""
+        return self.part("trace", title=title, steps="".join(rows))
+
+    def scenario(self, uc, j, scenario):
+        key, base = f"uc.{uc['id']}", f"scenarios.{j}"
+        seen = ""
+        if scenario.get("screenshots"):
+            seen = self.part("scn_block", heading=self.ui("so_what_user_sees"), body=self.shots(scenario["screenshots"], key, f"{base}.screenshots"))
+        behind = ""
+        if scenario.get("diagram"):
+            behind += self.figure(scenario["diagram"], key, f"{base}.diagram.caption")
+        if scenario.get("trace"):
+            behind += self.trace(scenario["trace"], key, f"{base}.trace")
+        if behind:
+            behind = self.part("scn_block", heading=self.ui("so_behind"), body=behind)
+        return self.part("scenario", anchor=core.esc(f"scn-{uc['id']}-{scenario['id']}", quote=True), kind=scenario["kind"], kind_label=self.ui("so_kind_" + scenario["kind"]),
+                         title=self.tx(key, f"{base}.title"), narrative=self.tx(key, f"{base}.narrative"), seen=seen, behind=behind)
+
+    def use_cases(self):
+        ucs = self.data["use_cases"]
+        if not ucs:
+            return f'<p class="so-empty">{self.ui("so_none")}</p>'
+        side = "".join(self.part("side_link", id=core.esc(f"uc-{uc['id']}", quote=True), uid=self.plain(uc["id"]), title=self.tx(f"uc.{uc['id']}", "title")) for uc in ucs)
+        body = []
+        for uc in ucs:
+            key = f"uc.{uc['id']}"
+            kinds = "".join(f'<span class="so-tag {s["kind"]}">{self.ui("so_kind_" + s["kind"])}</span>' for s in uc["scenarios"])
+            body.append(self.part("uc", anchor=core.esc(f"uc-{uc['id']}", quote=True), uid=self.plain(uc["id"]), title=self.tx(key, "title"), summary=self.tx(key, "summary"),
+                                  kinds=kinds, scenarios="".join(self.scenario(uc, j, s) for j, s in enumerate(uc["scenarios"]))))
+        return self.part("uc_layout", side=side, ucs="".join(body))
+
+    # --- lenses
+    def unit_lines(self):
+        lines = []
+        for repo in self.data["work"]["repos"]:
+            tests = repo.get("unit_tests")
+            if tests:
+                ok = tests["passed"] == tests["total"]
+                lines.append(f'<li><code>{self.plain(repo["name"])}</code> {self.ui_fmt("so_unit_all" if ok else "so_unit_some", passed=tests["passed"], total=tests["total"])}</li>')
+        return f'<div class="so-lbl">{self.ui("so_unit_by_repo")}</div><ul class="so-units">{"".join(lines)}</ul>' if lines else ""
+
+    def lens_panel(self, name, active):
+        lens = self.data["lenses"][name]
+        status = lens["status"]
+        if status == "n/a":
+            body = f'<div class="so-na-note"><strong>{self.ui("so_na_reason")}:</strong> {self.tx("lenses", f"{name}.reason")}</div>'
+        else:
+            cards = []
+            for j, item in enumerate(lens["highlights"]):
+                refs = "".join(f'<a class="so-ref" href="#{core.esc("scn-" + ref.replace("/", "-"), quote=True)}">{self.plain(ref)}</a>' for ref in item.get("refs", []))
+                refs = f'<p class="so-seen">{self.ui("so_seen_in")} {refs}</p>' if refs else ""
+                cards.append(self.part("highlight", title=self.tx("lenses", f"{name}.highlights.{j}.title"), detail=self.tx("lenses", f"{name}.highlights.{j}.detail"), refs=refs))
+            body = f'<div class="so-cards">{"".join(cards)}</div>'
+            if lens.get("screenshots"):
+                body += self.shots(lens["screenshots"], "lenses", f"{name}.screenshots")
+            if name == "quality":
+                body += self.unit_lines()
+        return self.part("lens_panel", name=name, active=" active" if active else "", question=self.ui("so_q_" + name), lens=self.ui("so_lens_" + name),
+                         pill=self.pill(status), summary=self.tx("lenses", f"{name}.summary"), body=body)
+
+    def lens_tabs(self):
+        out = []
+        for i, name in enumerate(LENSES):
+            status = self.data["lenses"][name]["status"]
+            muted = " muted" if status == "n/a" else ""
+            out.append(self.part("lens_tab", name=name, pressed="true" if i == 0 else "false", muted=muted, label=self.ui("so_lens_" + name), cls=PILL_CLASS[status],
+                                 note=f' <span class="so-tab-na">{self.ui("so_st_na")}</span>' if status == "n/a" else ""))
+        return "".join(out)
+
+    # --- page
+    def nav(self):
+        tabs = [("overview", "1", "so_tab_overview"), ("usecases", "2", "so_tab_usecases"), ("lenses", "3", "so_tab_lenses")]
+        return "".join(self.part("nav_link", tab=tab, num=num, label=self.ui(key)) for tab, num, key in tabs)
 
     def page(self):
         data, work = self.data, self.data["work"]
-        links = "".join(f'<span>{self.ref(s["path_or_url"], label_html=self.tx("work", f"scope_links.{i}.label"))}</span> '
-                        for i, s in enumerate(work.get("scope_links", [])))
-        highlight = f'<p class="so-hl">{self.tx("summary", "highlight")}</p>' if data["summary"].get("highlight") else ""
-        content = self.fill(
-            self.template("signoff.html"), summary_heading=f'{self.ui("so_title")}: {self.tx("work", "title")}',
-            verdict_chip=self.verdict(work["verdict"], big=True), branch=self.plain(work["branch"]), generated_at=self.plain(data["generated_at"]),
-            goal=self.tx("summary", "goal"), outcome=self.tx("summary", "outcome"), highlight=highlight,
-            scope_links=f'<div class="so-meta"><strong>{self.ui("so_scope_links")}:</strong> {links}</div>' if links else "",
-            lens_rows="".join(self.lens_row(name, data["lenses"][name]) for name in LENSES), repos=self.repos(), use_cases=self.use_cases(),
-            rounds=self.rounds(), inconclusive=self.inconclusive(), open_items=self.bullets("open_items", data["open_items"]),
-            out_of_scope=self.bullets("out_of_scope", data["out_of_scope"]), skill_eval=self.skill_eval())
-        return self.standalone_page(title=f'{work["title"]} - sign-off', heading=work["title"], subtitle=f'{work["slug"]} · {work["branch"]}',
-                                    content=content, footer=self.ui("so_footer"))
+        links = "".join(f'<span>{self.ref(s["path_or_url"], label_html=self.tx("work", f"scope_links.{i}.label"))}</span>' for i, s in enumerate(work.get("scope_links", [])))
+        highlight = f'<p class="so-callout">{self.tx("summary", "highlight")}</p>' if data["summary"].get("highlight") else ""
+        content = self.template("signoff.html")
+        sections = {
+            "overview": self.fill(
+                content.split("<!--tab:usecases-->")[0], title=self.tx("work", "title"), verdict=self.pill(work["verdict"], big=True), branch=self.plain(work["branch"]),
+                generated_at=self.plain(data["generated_at"]), goal=self.tx("summary", "goal"), outcome=self.tx("summary", "outcome"), highlight=highlight,
+                links=f'<div class="so-links">{links}</div>' if links else "", repos=self.repo_cards(), deferred=self.deferred(), skill_eval=self.skill_eval()),
+            "usecases": self.fill(content.split("<!--tab:usecases-->")[1].split("<!--tab:lenses-->")[0], use_cases=self.use_cases()),
+            "lenses": self.fill(content.split("<!--tab:lenses-->")[1], lens_label=core.esc(self.ui_plain("so_lenses"), quote=True), lens_tabs=self.lens_tabs(),
+                                lens_panels="".join(self.lens_panel(name, i == 0) for i, name in enumerate(LENSES))),
+        }
+        tabs = "".join(self.part("tab_section", tab=tab, active=" active" if tab == "overview" else "", content=html) for tab, html in sections.items())
+        labels = {f"label_{k}": core.esc(self.ui_plain(f"viewer.{k}"), quote=True) for k in ("zoom_in", "zoom_out", "fit", "close", "sync_zoom", "sync_pan", "layout", "layout_side", "layout_stack")}
+        return self.fill(self.template("_page.html"), lang=self.lang, title=core.esc(f'{work["title"]} - sign-off'), project=core.esc(work["title"]), nav=self.nav(),
+                         content=tabs, footer=self.ui("so_footer"), theme_css=self.theme_css, base_css=self.base_css, base_js=self.base_js,
+                         page_css=(TEMPLATES / "signoff.css").read_text(encoding="utf-8"), page_js=(TEMPLATES / "signoff.js").read_text(encoding="utf-8"), **labels)
 
 
 # --------------------------------------------------------------------------- commands
@@ -595,14 +844,14 @@ def cmd_render(args):
         return 1
     size = len(page.encode("utf-8"))
     if args.dry_run:
-        log.info("would write %s (%d bytes)", target, size)
+        log.info("would write %s (%d bytes, %d media embedded)", target, size, site.media_count)
         for font in site.font_files:
             log.info("would copy %s", target.parent / "fonts" / font.name)
     else:
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(page, encoding="utf-8")
         copy_fonts(site.font_files, target.parent)
-        log.info("wrote  %s (%d bytes)", target, size)
+        log.info("wrote  %s (%d bytes, %d media embedded)", target, size, site.media_count)
     summary.succeeded += 1
     summary.report("render")
     return 0

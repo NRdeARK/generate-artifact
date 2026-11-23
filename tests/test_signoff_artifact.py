@@ -1,16 +1,19 @@
 import contextlib
-import copy
 import io
 import json
+import re
 import shutil
+import struct
 import sys
 import tempfile
 import unittest
+import zlib
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 SKILL = REPO / "skills" / "signoff-artifact"
-FIXTURE = SKILL / "examples" / "sample-signoff" / "signoff.json"
+SAMPLE = SKILL / "examples" / "sample-signoff"
+FIXTURE = SAMPLE / "signoff.json"
 sys.path.insert(0, str(SKILL / "scripts"))
 
 import signoff_sync as so  # noqa: E402
@@ -32,15 +35,33 @@ def codes(data, severity=None, root=None):
     return [f.code for f in found if severity is None or f.severity == severity]
 
 
+def png_bytes(width=4, height=3):
+    def chunk(kind, body):
+        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body) & 0xFFFFFFFF)
+
+    rows = b"".join(b"\x00" + b"\xff\x00\x00" * width for _ in range(height))
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
+
+
 class TmpCase(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp, True)
+        shutil.copytree(SAMPLE / "media", self.tmp / "media")
 
     def write(self, data, name="signoff.json"):
         path = self.tmp / name
         path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
         return path
+
+    def tmp_codes(self, data, severity=None):
+        return codes(data, severity, root=self.tmp)
+
+    def render(self, data, **kw):
+        path = self.write(data)
+        code, _ = run("render", str(path), *sum(([k, v] for k, v in kw.items()), []))
+        self.assertEqual(code, 0)
+        return (self.tmp / "signoff.html").read_text(encoding="utf-8")
 
 
 class ValidateTests(TmpCase):
@@ -54,7 +75,7 @@ class ValidateTests(TmpCase):
         self.assertIn("missing-lens", codes(data, "error"))
 
     def test_duplicate_lens_key_in_raw_json(self):
-        raw = FIXTURE.read_text(encoding="utf-8").replace('"fit": {', '"fit": {"status": "pass", "evidence": "x"}, "fit": {', 1)
+        raw = FIXTURE.read_text(encoding="utf-8").replace('"fit": {', '"fit": {"status": "pass", "summary": "x", "highlights": []}, "fit": {', 1)
         path = self.tmp / "signoff.json"
         path.write_text(raw, encoding="utf-8")
         code, out = run("validate", str(path))
@@ -68,78 +89,119 @@ class ValidateTests(TmpCase):
         code, _ = run("render", str(self.write(data)))
         self.assertEqual(code, 1)
 
-    def test_unknown_lens_and_blank_evidence(self):
+    def test_unknown_lens_and_blank_summary(self):
         data = load()
-        data["lenses"]["style"] = {"status": "pass", "evidence": "x"}
-        data["lenses"]["quality"]["evidence"] = "  "
+        data["lenses"]["style"] = {"status": "pass", "summary": "x", "highlights": []}
+        data["lenses"]["quality"]["summary"] = "  "
         found = codes(data, "error")
         self.assertIn("unknown-lens", found)
         self.assertIn("bad-shape", found)
 
-    def test_na_needs_reason_except_experience(self):
+    def test_na_needs_a_reason_on_every_lens_and_shows_it(self):
         data = load()
-        data["lenses"]["fit"] = {"status": "n/a", "evidence": "none"}
+        data["lenses"]["experience"] = {"status": "n/a", "summary": "No screens in this work."}
         self.assertIn("na-no-reason", codes(data, "error"))
-        data["lenses"]["fit"]["reason"] = "No scope pages exist for this work."
+        data["lenses"]["experience"]["reason"] = "This work has no user interface."
         self.assertNotIn("na-no-reason", codes(data))
+        data["lenses"]["fit"] = {"status": "n/a", "summary": "None."}
+        self.assertIn("na-no-reason", codes(data, "error"))
+
+    def test_a_lens_that_applies_needs_a_highlight(self):
+        data = load()
+        data["lenses"]["fit"]["highlights"] = []
+        self.assertIn("missing-field", codes(data, "error"))
 
     def test_invalid_statuses(self):
         for mutate in (lambda d: d["work"].update(verdict="done"),
                        lambda d: d["lenses"]["fit"].update(status="ok"),
-                       lambda d: d["use_cases"][0]["tests"][0].update(status="skipped"),
-                       lambda d: d["review_rounds"][0]["findings"][0].update(severity="huge")):
+                       lambda d: d["use_cases"][0]["scenarios"][0].update(kind="happy"),
+                       lambda d: d["use_cases"][0]["scenarios"][0]["trace"]["steps"][0].update(kind="shout")):
             data = load()
             mutate(data)
             self.assertIn("bad-status", codes(data, "error"))
 
-    def test_bad_schema_and_duplicate_uc(self):
+    def test_inconclusive_is_rejected_everywhere(self):
+        for mutate in (lambda d: d["work"].update(verdict="inconclusive"),
+                       lambda d: d["lenses"]["fit"].update(status="inconclusive"),
+                       lambda d: d["skill_eval"].update(gate_verdict="inconclusive")):
+            data = load()
+            mutate(data)
+            self.assertIn("inconclusive-not-allowed", codes(data, "error"))
+            code, _ = run("render", str(self.write(data)))
+            self.assertEqual(code, 1)
+            self.assertFalse((self.tmp / "signoff.html").exists())
+
+    def test_review_rounds_and_inconclusive_sections_are_not_part_of_a_signoff(self):
+        for section, value in (("review_rounds", []), ("inconclusive_checks", []), ("open_items", []), ("out_of_scope", ["x"])):
+            data = load()
+            data[section] = value
+            self.assertIn("removed-section", codes(data, "error"), section)
+
+    def test_test_lists_and_commit_tables_are_gone(self):
+        for mutate in (lambda d: d["use_cases"][0].update(tests=[]),
+                       lambda d: d["use_cases"][0].update(commits=["e4f5a6b"]),
+                       lambda d: d["work"]["repos"][0].update(commits=[{"sha": "e4f5a6b", "message": "x"}])):
+            data = load()
+            mutate(data)
+            self.assertIn("removed-field", codes(data, "error"))
+
+    def test_bad_schema_and_duplicate_ids(self):
         data = load()
-        data["schema"] = "signoff/2"
+        data["schema"] = "signoff/0"
         data["use_cases"][1]["id"] = "UC1"
+        data["use_cases"][0]["scenarios"][1]["id"] = "s1"
+        data["work"]["repos"][1]["name"] = "pdf-summary"
         found = codes(data, "error")
         self.assertIn("bad-schema", found)
-        self.assertIn("duplicate-id", found)
+        self.assertEqual(found.count("duplicate-id"), 3)
+
+    def test_every_use_case_needs_scenarios_with_observable_evidence(self):
+        data = load()
+        data["use_cases"][0]["scenarios"] = []
+        self.assertIn("missing-field", codes(data, "error"))
+        data = load()
+        scenario = data["use_cases"][0]["scenarios"][2]
+        del scenario["trace"]
+        self.assertIn("no-evidence", codes(data, "error"))
+        scenario["trace"] = {"steps": []}
+        self.assertIn("missing-field", codes(data, "error"))
+
+    def test_every_repo_needs_a_plain_language_summary(self):
+        data = load()
+        del data["work"]["repos"][0]["summary"]
+        self.assertIn("missing-field", codes(data, "error"))
+        data = load()
+        data["work"]["repos"][0]["summary"] = "  "
+        self.assertIn("bad-shape", codes(data, "error"))
+
+    def test_unit_test_counts_are_checked(self):
+        for bad in ({"passed": 5, "total": 4}, {"passed": -1, "total": 4}, {"passed": "5", "total": 5}, {"passed": 0, "total": 0}):
+            data = load()
+            data["work"]["repos"][0]["unit_tests"] = bad
+            self.assertIn("bad-shape", codes(data, "error"), bad)
+        data = load()
+        data["work"]["repos"][0]["unit_tests"] = {"passed": 34, "total": 35}
+        self.assertIn("ready-with-failing-tests", codes(data, "warning"))
+        data["work"]["verdict"] = "changes-needed"
+        self.assertNotIn("ready-with-failing-tests", codes(data))
+
+    def test_lens_refs_must_name_a_scenario(self):
+        data = load()
+        data["lenses"]["correctness"]["highlights"][0]["refs"] = ["UC9/s1"]
+        self.assertIn("bad-ref", codes(data, "error"))
 
     def test_unsafe_links_are_errors_and_never_anchored(self):
         for bad in ("../secret.md", "javascript:alert(1)", "http://example.com/x", "/etc/passwd", "C:/x", "https://user@example.com/x", "https://example.com:8080/x"):
             data = load()
             data["work"]["scope_links"][0]["path_or_url"] = bad
-            data["review_rounds"][0]["report_ref"] = bad
             self.assertIn("bad-link", codes(data, "error"), bad)
 
     def test_render_refuses_path_traversal(self):
         data = load()
         data["work"]["scope_links"][0]["path_or_url"] = "../outside.md"
-        path = self.write(data)
-        code, _ = run("render", str(path))
+        code, _ = run("render", str(self.write(data)))
         self.assertEqual(code, 1)
         self.assertFalse((self.tmp / "signoff.html").exists())
-
-    def test_ready_with_open_blocker_warns(self):
-        data = load()
-        data["review_rounds"][0]["findings"][0]["action"] = "open"
-        self.assertIn("ready-with-open-blocker", codes(data, "warning"))
-        path = self.write(data)
-        self.assertEqual(run("validate", str(path), "--strict")[0], 1)
-        self.assertEqual(run("validate", str(path))[0], 0)  # a warning only fails under --strict
-
-    def test_ready_with_inconclusive_lens_warns(self):
-        data = load()
-        data["lenses"]["fit"]["status"] = "inconclusive"
-        self.assertIn("ready-with-inconclusive", codes(data, "warning"))
-        data["work"]["verdict"] = "inconclusive"
-        self.assertNotIn("ready-with-inconclusive", codes(data))
-
-    def test_multi_repo_commits(self):
-        data = load()
-        self.assertEqual(len(data["work"]["repos"]), 2)
-        self.assertNotIn("unknown-commit", codes(data))
-        data["use_cases"][1]["commits"].append("deadbee")
-        self.assertIn("unknown-commit", codes(data, "warning"))
-        page = so.Signoff(load(), FIXTURE.parent, FIXTURE.parent).page()
-        for sha in ("e4f5a6b", "f6a7b8c", "9b8a7c6"):
-            self.assertIn(sha, page)
-        self.assertIn("pdf-summary-docs", page)
 
     def test_skill_eval_validation(self):
         data = load()
@@ -171,29 +233,100 @@ class ValidateTests(TmpCase):
         data["use_cases"] = "oops"
         data["lenses"] = []
         data["work"]["repos"] = [1]
+        data["deferred"] = {}
         code, _ = run("validate", str(self.write(data)))
         self.assertEqual(code, 1)
 
 
-class RenderTests(TmpCase):
-    def render(self, data, **kw):
-        path = self.write(data)
-        code, _ = run("render", str(path), *sum(([k, v] for k, v in kw.items()), []))
-        self.assertEqual(code, 0)
-        return (self.tmp / "signoff.html").read_text(encoding="utf-8")
+class MediaTests(TmpCase):
+    def set_shot(self, data, src):
+        data["use_cases"][0]["scenarios"][0]["screenshots"][0]["src"] = src
+        return data
 
+    def test_unsafe_media_paths_are_rejected_and_nothing_is_rendered(self):
+        for bad in ("../outside.png", "/etc/passwd.png", "C:/x.png", "media\\shot-s1-desktop.png", "https://example.com/x.png", "javascript:alert(1)", "data:image/png;base64,AAAA", "//host/x.png"):
+            data = self.set_shot(load(), bad)
+            self.assertIn("bad-media", self.tmp_codes(data, "error"), bad)
+            code, _ = run("render", str(self.write(data)))
+            self.assertEqual(code, 1, bad)
+            self.assertFalse((self.tmp / "signoff.html").exists(), bad)
+
+    def test_a_symlink_out_of_the_workspace_is_rejected(self):
+        outside = self.tmp.parent / (self.tmp.name + "-outside")
+        outside.mkdir()
+        self.addCleanup(shutil.rmtree, outside, True)
+        (outside / "secret.png").write_bytes(png_bytes())
+        try:
+            (self.tmp / "media" / "link.png").symlink_to(outside / "secret.png")
+        except (OSError, NotImplementedError):
+            self.skipTest("symlinks not permitted here (inconclusive, not passed)")
+        self.assertIn("bad-media", self.tmp_codes(self.set_shot(load(), "media/link.png"), "error"))
+
+    def test_missing_file_wrong_extension_and_wrong_content(self):
+        self.assertIn("media-missing", self.tmp_codes(self.set_shot(load(), "media/nope.png"), "error"))
+        (self.tmp / "media" / "doc.txt").write_text("hi", encoding="utf-8")
+        self.assertIn("bad-media", self.tmp_codes(self.set_shot(load(), "media/doc.txt"), "error"))
+        (self.tmp / "media" / "fake.png").write_text("not a png", encoding="utf-8")
+        self.assertIn("bad-media", self.tmp_codes(self.set_shot(load(), "media/fake.png"), "error"))
+
+    def test_oversized_media_is_rejected(self):
+        (self.tmp / "media" / "big.png").write_bytes(png_bytes() + b"\0" * (so.MAX_MEDIA_BYTES + 1))
+        self.assertIn("media-too-large", self.tmp_codes(self.set_shot(load(), "media/big.png"), "error"))
+
+    def test_screenshots_need_a_caption_and_a_viewport(self):
+        data = load()
+        del data["use_cases"][0]["scenarios"][0]["screenshots"][0]["viewport"]
+        del data["use_cases"][0]["scenarios"][0]["screenshots"][1]["caption"]
+        self.assertEqual(self.tmp_codes(data, "error").count("missing-field"), 2)
+
+    def test_header_readers_find_the_size_of_every_raster_type(self):
+        self.assertEqual(so.image_size(png_bytes(7, 5), ".png"), (7, 5))
+        jpeg = b"\xff\xd8\xff\xe0\x00\x04ab\xff\xc0\x00\x11\x08\x00\x20\x00\x30\x03" + b"\0" * 12
+        self.assertEqual(so.image_size(jpeg, ".jpg"), (48, 32))
+        vp8x = b"RIFF\0\0\0\0WEBPVP8X" + b"\0" * 8 + (63).to_bytes(3, "little") + (31).to_bytes(3, "little")
+        self.assertEqual(so.image_size(vp8x, ".webp"), (64, 32))
+        vp8 = b"RIFF\0\0\0\0WEBPVP8 " + b"\0" * 10 + struct.pack("<HH", 40, 20)
+        self.assertEqual(so.image_size(vp8, ".webp"), (40, 20))
+        self.assertIsNone(so.image_size(b"junk", ".png"))
+        self.assertIsNone(so.image_size(png_bytes(), ".jpg"))
+
+    def test_jpeg_and_webp_are_accepted_when_the_header_is_real(self):
+        (self.tmp / "media" / "ok.jpg").write_bytes(b"\xff\xd8\xff\xe0\x00\x04ab\xff\xc0\x00\x11\x08\x00\x20\x00\x30\x03" + b"\0" * 12)
+        data = self.set_shot(load(), "media/ok.jpg")
+        self.assertEqual(self.tmp_codes(data, "error"), [])
+        self.assertIn("data:image/jpeg;base64,", self.render(data))
+
+    def test_svg_is_sanitized_and_reported(self):
+        (self.tmp / "media" / "evil.svg").write_text(
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10" onload="alert(1)"><script>alert(1)</script><rect width="5" height="5" onclick="x()"/>'
+            '<foreignObject><div>hi</div></foreignObject></svg>', encoding="utf-8")
+        data = self.set_shot(load(), "media/evil.svg")
+        self.assertIn("svg-sanitized", self.tmp_codes(data, "warning"))
+        page = self.render(data)
+        self.assertNotIn("alert(1)", page)
+        self.assertNotIn("foreignObject", page)
+        self.assertNotIn("onclick", page)
+
+    def test_unusable_svg_is_an_error(self):
+        for name, text in (("a.svg", "<html/>"), ("b.svg", "<!DOCTYPE svg [<!ENTITY x 'y'>]><svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1 1'/>"),
+                           ("c.svg", "<svg xmlns='http://www.w3.org/2000/svg'><rect/></svg>")):
+            (self.tmp / "media" / name).write_text(text, encoding="utf-8")
+            self.assertIn("bad-media", self.tmp_codes(self.set_shot(load(), f"media/{name}"), "error"), name)
+
+
+class RenderTests(TmpCase):
     def test_default_output_is_stem_html_with_both_languages(self):
-        shutil.copy(FIXTURE.with_name("signoff.th.json"), self.tmp / "signoff.th.json")
+        shutil.copy(SAMPLE / "signoff.th.json", self.tmp / "signoff.th.json")
         page = self.render(load())
         self.assertIn('data-l="en"', page)
         self.assertIn('data-l="th"', page)
         self.assertIn("สรุป PDF: หน้าสแกน", page)
+        self.assertIn("ยูนิตเทสต์ผ่านทั้งหมด (35/35)", page)
         self.assertTrue((self.tmp / "fonts").is_dir())
 
     def test_scope_link_labels_are_translated(self):
-        shutil.copy(FIXTURE.with_name("signoff.th.json"), self.tmp / "signoff.th.json")
-        page = self.render(load())
-        self.assertIn('data-l="th">รายงานขอบเขต</span></a>', page)
+        shutil.copy(SAMPLE / "signoff.th.json", self.tmp / "signoff.th.json")
+        self.assertIn('data-l="th">รายงานขอบเขต</span></a>', self.render(load()))
 
     def test_output_flag_and_dry_run(self):
         path = self.write(load())
@@ -206,24 +339,111 @@ class RenderTests(TmpCase):
     def test_bad_theme_exits_2(self):
         self.assertEqual(run("render", str(self.write(load())), "--theme", "nope")[0], 2)
 
-    def test_inconclusive_is_separate_from_passed(self):
+    def test_three_tabs_and_five_lens_subtabs(self):
         page = self.render(load())
-        section = page.split('id="so-inconclusive"')[1].split("</section>")[0]
-        self.assertIn("Large-scan timing", section)
-        self.assertIn("test_large_scan_timing", section)
-        self.assertNotIn("test_scanned_pdf", section)
-        self.assertIn("2 passed", page)  # UC1
-        self.assertIn("1 passed", page)  # UC2 counts the inconclusive test apart
-        self.assertIn("1 inconclusive", page)
-        self.assertIn("st-inconclusive", page)
+        for tab in ("overview", "usecases", "lenses"):
+            self.assertIn(f'id="view-{tab}"', page)
+            self.assertIn(f'href="#{tab}"', page)
+        self.assertEqual(len(re.findall(r'<section class="tab-section', page)), 3)
+        self.assertEqual(len(re.findall(r'role="tab"', page)), 5)
+        self.assertEqual(len(re.findall(r'role="tabpanel"', page)), 5)
+        for name in so.LENSES:
+            self.assertIn(f'data-lens-btn="{name}"', page)
+            self.assertIn(f'id="lens-{name}"', page)
+        self.assertIn("data-set-lang", page)
 
-    def test_empty_inconclusive_section_still_renders(self):
+    def test_n_a_experience_lens_is_muted_with_its_reason_never_hidden(self):
         data = load()
-        data["inconclusive_checks"] = []
-        data["use_cases"][1]["tests"][1]["status"] = "pass"
+        data["lenses"]["experience"] = {"status": "n/a", "summary": "Nothing to look at.", "reason": "This work has no user interface."}
         page = self.render(data)
-        self.assertIn('id="so-inconclusive"', page)
-        self.assertNotIn("test_large_scan_timing</td><td>No", page.split('id="so-inconclusive"')[1].split("</section>")[0])
+        self.assertIn('class="so-lt muted"', page)
+        self.assertIn('data-lens-btn="experience"', page)
+        panel = page.split('id="lens-experience"')[1].split('role="tabpanel"')[0]
+        self.assertIn("This work has no user interface.", panel)
+        self.assertIn("so-pill na", panel)
+
+    def test_overview_explains_each_repo_in_words_with_a_quiet_unit_test_line(self):
+        page = self.render(load())
+        overview = page.split('id="view-overview"')[1].split('id="view-usecases"')[0]
+        self.assertIn("The summarizer can now read scanned PDFs", overview)
+        self.assertIn("All unit tests pass (35/35)", overview)
+        self.assertIn("All unit tests pass (8/8)", overview)
+        for noise in ("e4f5a6b", "base_commit", "feat: OCR", "<table"):
+            self.assertNotIn(noise, page)
+
+    def test_a_partial_unit_test_result_is_shown_honestly(self):
+        data = load()
+        data["work"]["repos"][0]["unit_tests"] = {"passed": 34, "total": 35}
+        data["work"]["verdict"] = "changes-needed"
+        page = self.render(data)
+        self.assertIn("34 of 35 unit tests pass", page)
+
+    def test_no_review_rounds_no_inconclusive_no_test_names(self):
+        page = self.render(load()).split("<body")[1]  # the shared stylesheet keeps tokens for other skills; the page body must not mention them
+        self.assertNotIn("so-rounds", page)
+        self.assertNotIn("nconclusive", page)
+        self.assertNotIn("Review round", page)
+        self.assertNotIn("test_", page)
+
+    def test_deferred_section_lists_reason_and_revisit(self):
+        page = self.render(load())
+        deferred = page.split('id="so-deferred"')[1].split("</section>")[0]
+        self.assertIn("Handwriting recognition", deferred)
+        self.assertIn("Revisit when", deferred)
+        data = load()
+        data["deferred"] = []
+        self.assertIn("Nothing was deferred.", self.render(data))
+
+    def test_use_cases_show_every_scenario_with_its_evidence(self):
+        page = self.render(load())
+        cases = page.split('id="view-usecases"')[1].split('id="view-lenses"')[0]
+        self.assertIn('class="side"', cases)
+        for uc in ("uc-UC1", "uc-UC2"):
+            self.assertIn(f'id="{uc}"', cases)
+        self.assertEqual(len(re.findall(r'class="card so-scn ', cases)), 6)
+        for kind in ("good", "bad", "edge"):
+            self.assertIn(f'so-tag {kind}', cases)
+        self.assertEqual(cases.count('<ol class="so-steps">'), 6)
+        self.assertIn("Mobile 360px", cases)
+        self.assertIn("Desktop 1280px", cases)
+        self.assertIn("pdf-summary run mixed.pdf --json", cases)
+        self.assertIn("What the user sees", cases)
+        self.assertIn("What happened behind the scenes", cases)
+
+    def test_screenshots_are_embedded_and_zoomable(self):
+        page = self.render(load())
+        self.assertIn("data:image/png;base64,", page)
+        self.assertNotIn('src="media/', page)
+        self.assertIn('class="expand"', page)
+        self.assertIn('class="diagram-frame"', page)
+        self.assertIn('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 780"', page)  # a raster is wrapped so the shared viewer zooms it
+
+    def test_inline_svgs_get_their_own_ids(self):
+        page = self.render(load())
+        self.assertEqual(len(re.findall(r'<marker id="m\d+-arrow"', page)), 2)
+        self.assertNotIn('id="arrow"', page)
+        self.assertRegex(page, r'marker-end="url\(#m\d+-arrow\)"')
+        self.assertNotIn('fill="#m', page)  # colours are not references
+
+    def test_trace_steps_show_direction_and_payload(self):
+        page = self.render(load())
+        self.assertIn('class="so-step out"', page)
+        self.assertIn('class="so-step in"', page)
+        self.assertIn("202 Accepted", page)
+        self.assertIn('class="so-code"', page)
+
+    def test_quality_lens_has_a_quiet_unit_test_line_per_repo_and_experience_has_screenshots(self):
+        page = self.render(load())
+        quality = page.split('id="lens-quality"')[1].split('role="tabpanel"')[0]
+        self.assertIn("Unit tests by repo", quality)
+        self.assertIn("35/35", quality)
+        experience = page.split('id="lens-experience"')[1].split('role="tabpanel"')[0]
+        self.assertIn("Mobile 360px", experience)
+
+    def test_lens_evidence_links_to_scenarios(self):
+        page = self.render(load())
+        self.assertIn('href="#scn-UC1-s1"', page)
+        self.assertIn('id="scn-UC1-s1"', page)
 
     def test_skill_eval_card_is_optional(self):
         self.assertIn('id="so-skill-eval"', self.render(load()))
@@ -231,24 +451,37 @@ class RenderTests(TmpCase):
         del data["skill_eval"]
         self.assertNotIn('id="so-skill-eval"', self.render(data))
 
-    def test_verdict_chips_carry_text_not_only_colour(self):
+    def test_verdict_pills_carry_a_word_and_no_heavy_tick_boxes(self):
         data = load()
         data["work"]["verdict"] = "blocked"
         page = self.render(data)
-        self.assertIn("st-block", page)
+        self.assertIn("so-pill block big", page)
         self.assertIn("Blocked", page)
+        self.assertNotIn('class="st ', page)  # the shared bordered tick chips are not used here
+        self.assertNotIn("\\2713", page.split("</style>")[0].split(".so-pill")[1] if ".so-pill" in page else "")
 
     def test_html_is_escaped(self):
         data = load()
         evil = '<script>alert(1)</script>"><img src=x onerror=alert(1)>'
+        scenario = data["use_cases"][0]["scenarios"][0]
         data["work"]["title"] = evil
         data["summary"]["goal"] = evil
-        data["use_cases"][0]["tests"][0]["name"] = evil
+        data["work"]["repos"][0]["summary"] = evil
+        data["work"]["repos"][0]["highlights"][0] = evil
         data["use_cases"][0]["id"] = evil
-        data["work"]["repos"][0]["commits"][0]["message"] = evil
-        data["open_items"] = [evil]
+        for lens in data["lenses"].values():  # the id changed, so references to it would no longer resolve
+            for item in lens["highlights"]:
+                item.pop("refs", None)
+        data["use_cases"][0]["title"] = evil
+        scenario["narrative"] = evil
+        scenario["screenshots"][0]["caption"] = evil
+        scenario["screenshots"][0]["viewport"] = evil
+        scenario["diagram"]["caption"] = evil
+        scenario["trace"]["steps"][0]["detail"] = evil
+        scenario["trace"]["steps"][0]["label"] = evil
+        data["deferred"][0]["item"] = evil
+        data["lenses"]["fit"]["highlights"][0]["detail"] = evil
         data["skill_eval"]["arms"] = [evil, {"k": evil}]
-        data["lenses"]["fit"]["evidence"] = evil
         page = self.render(data)
         self.assertNotIn("<script>alert(1)", page)
         self.assertNotIn("<img src=x", page)
@@ -260,17 +493,12 @@ class RenderTests(TmpCase):
         self.assertNotIn("<a ", r.ref("../x.md"))
         self.assertIn('href="https://claude.ai/x"', r.ref("https://claude.ai/x"))
 
-    def test_print_css(self):
+    def test_print_css_shows_everything(self):
         page = self.render(load())
         self.assertIn("@media print", page)
         self.assertIn("break-inside: avoid", page)
         self.assertNotIn("<details", page)  # nothing collapsed, so a printout shows everything
-
-    def test_status_tokens_from_shared_core(self):
-        page = self.render(load())
-        for cls in ("st-pass", "st-inconclusive", "st-concern"):
-            self.assertIn(cls, page)
-        self.assertIn("--inconclusive-bg", page)
+        self.assertRegex(page, r"@media print \{[^@]*\.so-lens:not\(\.active\) \{ display: flex; \}")
 
 
 class I18nTests(TmpCase):
@@ -290,7 +518,7 @@ class I18nTests(TmpCase):
 
     def test_stale_and_missing_entries(self):
         path = self.write(load())
-        th = json.loads(FIXTURE.with_name("signoff.th.json").read_text(encoding="utf-8"))
+        th = json.loads((SAMPLE / "signoff.th.json").read_text(encoding="utf-8"))
         th["summary"]["text"].pop("goal")  # missing
         th["work"]["source_hash"] = "000000000000"  # stale
         (self.tmp / "signoff.th.json").write_text(json.dumps(th, ensure_ascii=False), encoding="utf-8")
@@ -301,11 +529,15 @@ class I18nTests(TmpCase):
 
     def test_editing_english_makes_thai_stale(self):
         data = load()
-        data["summary"]["outcome"] = "Changed outcome."
+        data["use_cases"][0]["scenarios"][0]["trace"]["steps"][0]["label"] = "Changed label."
         path = self.write(data)
-        shutil.copy(FIXTURE.with_name("signoff.th.json"), self.tmp / "signoff.th.json")
+        shutil.copy(SAMPLE / "signoff.th.json", self.tmp / "signoff.th.json")
         _, out = run("i18n-diff", str(path))
-        self.assertEqual({i["key"]: i["status"] for i in json.loads(out)}, {"summary": "stale"})
+        self.assertEqual({i["key"]: i["status"] for i in json.loads(out)}, {"uc.UC1": "stale"})
+
+    def test_trace_payloads_are_never_translated(self):
+        entries = so.build_entries(load())
+        self.assertFalse(any(path.endswith("detail") and key.startswith("uc.") for key, text in entries.items() for path in text))
 
     def test_corrupt_thai_file_exits_2(self):
         path = self.write(load())
@@ -319,10 +551,19 @@ class I18nTests(TmpCase):
         so_en = {k for k in en if k.startswith("so_")}
         self.assertTrue(so_en)
         self.assertEqual(so_en, {k for k in th if k.startswith("so_")})
-        template = (SKILL / "templates" / "signoff.html").read_text(encoding="utf-8")
-        import re
-        for key in re.findall(r"\{\{ui:(\w+)\}\}", template):
-            self.assertIn(key, en)
+        for template in (SKILL / "templates").glob("*.html"):
+            for key in re.findall(r"\{\{ui:([\w.]+)\}\}", template.read_text(encoding="utf-8")):
+                self.assertIn(key, en, f"{template.name}: {key}")
+        script = (SKILL / "scripts" / "signoff_sync.py").read_text(encoding="utf-8")
+        for key in re.findall(r'"(so_[a-z_]*[a-z])"', script):  # full keys only; "so_kind_" style prefixes are built at run time
+            self.assertIn(key, en, key)
+        for kind in so.SCENARIO_KINDS:
+            self.assertIn(f"so_kind_{kind}", en)
+        for kind in so.STEP_KINDS:
+            self.assertIn(f"so_step_{kind}", en)
+        for lens in so.LENSES:
+            self.assertIn(f"so_lens_{lens}", en)
+            self.assertIn(f"so_q_{lens}", en)
 
 
 class SharedMissingTests(TmpCase):

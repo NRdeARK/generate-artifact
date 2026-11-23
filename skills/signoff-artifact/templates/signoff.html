@@ -1,95 +1,123 @@
-<style>
-.so-card { background: var(--surface); border: 1px solid var(--border, #d9d6cc); border-radius: 8px; padding: 14px 16px; margin: 0 0 16px; }
-.so-card h2 { margin: 0 0 8px; font-size: 18px; }
-.so-card h3 { margin: 0 0 6px; font-size: 15px; }
-.so-meta { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; color: var(--fg-muted); margin: 6px 0; }
-.so-verdict { font-size: 16px; padding: 3px 12px; }
-.so-table { width: 100%; border-collapse: collapse; font-size: 14px; margin: 6px 0; }
-.so-table th, .so-table td { text-align: left; vertical-align: top; padding: 5px 8px; border-bottom: 1px solid var(--border, #d9d6cc); }
-.so-table th { font-size: 12px; color: var(--fg-muted); }
-.so-sha { font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
-.so-sev { font-size: 12px; font-weight: 600; border: 1px solid currentColor; border-radius: 4px; padding: 0 6px; }
-.so-inconclusive { background: var(--inconclusive-bg); color: var(--inconclusive-fg); border: 2px dashed var(--inconclusive-bd); }
-.so-inconclusive .so-table th { color: inherit; }
-.so-na { font-size: 12px; font-weight: 600; border: 1px solid currentColor; border-radius: 4px; padding: 1px 8px; color: var(--fg-muted); }
-.so-nw { white-space: nowrap; }
-.so-hl { font-weight: 600; }
-@media print { .so-card { break-inside: avoid; box-shadow: none; } .so-card h2 { break-after: avoid; } .so-table tr { break-inside: avoid; } }
-</style>
-<section class="so-card" id="so-summary">
-  <h2>{{summary_heading}}</h2>
-  <p>{{verdict_chip}}</p>
-  <div class="so-meta"><span>{{ui:so_branch}}: <code>{{branch}}</code></span><span>{{ui:so_generated}}: {{generated_at}}</span></div>
-  <p><strong>{{ui:so_goal}}:</strong> {{goal}}</p>
-  <p><strong>{{ui:so_outcome}}:</strong> {{outcome}}</p>
+<!--tab:overview-->
+<section class="so-hero">
+  <div class="so-eyebrow">{{ui:so_title}} <span aria-hidden="true">&middot;</span> <code>{{branch}}</code> <span aria-hidden="true">&middot;</span> {{ui:so_generated}} {{generated_at}}</div>
+  <h1 class="so-title">{{title}}</h1>
+  <div class="so-verdict-row">{{verdict}}</div>
+  <div class="so-brief">
+    <div><span class="so-lbl">{{ui:so_goal}}</span><p class="so-lead">{{goal}}</p></div>
+    <div><span class="so-lbl">{{ui:so_outcome}}</span><p class="so-lead">{{outcome}}</p></div>
+  </div>
   {{highlight}}
-  {{scope_links}}
+  {{links}}
 </section>
-<section class="so-card" id="so-lenses">
-  <h2>{{ui:so_lenses}}</h2>
-  <div class="table-wrap"><table class="so-table"><thead><tr><th>{{ui:so_lens}}</th><th>{{ui:so_status}}</th><th>{{ui:so_evidence}}</th></tr></thead><tbody>{{lens_rows}}</tbody></table></div>
+<section class="so-section" id="so-repos">
+  <span class="so-lbl">{{ui:so_repos_label}}</span>
+  <h2 class="so-h2">{{ui:so_what_changed}}</h2>
+  <div class="so-repos">{{repos}}</div>
 </section>
-<section class="so-card" id="so-repos">
-  <h2>{{ui:so_repos}}</h2>
-  {{repos}}
-</section>
-<section class="so-card" id="so-usecases">
-  <h2>{{ui:so_usecases}}</h2>
-  {{use_cases}}
-</section>
-<section class="so-card" id="so-rounds">
-  <h2>{{ui:so_rounds}}</h2>
-  {{rounds}}
-</section>
-<section class="so-card so-inconclusive" id="so-inconclusive">
-  <h2>{{ui:so_inconclusive}}</h2>
-  <p>{{ui:so_inconclusive_note}}</p>
-  {{inconclusive}}
-</section>
-<section class="so-card" id="so-open">
-  <h2>{{ui:so_open_items}}</h2>
-  {{open_items}}
-</section>
-<section class="so-card" id="so-oos">
-  <h2>{{ui:so_out_of_scope}}</h2>
-  {{out_of_scope}}
+<section class="so-section" id="so-deferred">
+  <span class="so-lbl">{{ui:so_deferred_label}}</span>
+  <h2 class="so-h2">{{ui:so_deferred}}</h2>
+  <p class="so-intro">{{ui:so_deferred_note}}</p>
+  {{deferred}}
 </section>
 {{skill_eval}}
+<!--tab:usecases-->
+<section class="so-section">
+  <span class="so-lbl">{{ui:so_uc_label}}</span>
+  <h2 class="so-h2">{{ui:so_usecases}}</h2>
+  <p class="so-intro">{{ui:so_usecases_note}}</p>
+  {{use_cases}}
+</section>
+<!--tab:lenses-->
+<section class="so-section">
+  <span class="so-lbl">{{ui:so_lenses_label}}</span>
+  <h2 class="so-h2">{{ui:so_lenses}}</h2>
+  <p class="so-intro">{{ui:so_lenses_note}}</p>
+  <div class="so-lenstabs" role="tablist" aria-label="{{lens_label}}">{{lens_tabs}}</div>
+  {{lens_panels}}
+</section>
 
-<!--part:chip-->
-<span class="st {{cls}}{{extra}}">{{label}}</span>
-<!--/part-->
-<!--part:lens_row-->
-<tr><td>{{lens}}</td><td>{{status}}</td><td>{{evidence}}{{reason}}</td></tr>
+<!--part:pill-->
+<span class="so-pill {{cls}}{{size}}">{{label}}</span>
 <!--/part-->
 <!--part:repo-->
-<div class="so-repo"><h3>{{name}}</h3><div class="so-meta">{{meta}}</div>
-<div class="table-wrap"><table class="so-table"><thead><tr><th>{{ui:so_commit}}</th><th>{{ui:so_message}}</th></tr></thead><tbody>{{rows}}</tbody></table></div></div>
+<article class="card so-repo">
+  <header><h3>{{name}}</h3>{{branch}}</header>
+  <p class="so-body">{{summary}}</p>
+  {{areas}}
+  {{unit}}
+</article>
 <!--/part-->
-<!--part:uc-->
-<div class="so-uc" id="uc-{{anchor}}"><h3>{{title}}</h3>
-<p>{{verdict_label}} {{verdict_chip}}</p><p>{{summary}}</p>
-<div class="so-meta"><span>{{ui:so_commits}}: {{commits}}</span><span>{{tests_summary}}</span></div>
-<div class="table-wrap"><table class="so-table"><thead><tr><th>{{ui:so_test}}</th><th>{{ui:so_status}}</th><th>{{ui:so_evidence}}</th></tr></thead><tbody>{{tests}}</tbody></table></div></div>
-<!--/part-->
-<!--part:round-->
-<div class="so-round"><h3>{{ui:so_round}} {{number}}</h3>
-<p>{{verdict_chip}}</p>
-<div class="so-meta"><span>{{ui:so_reviewer}}: {{reviewer}}</span>{{refs}}</div>
-{{findings}}</div>
-<!--/part-->
-<!--part:findings_table-->
-<div class="table-wrap"><table class="so-table"><thead><tr><th>{{ui:so_finding}}</th><th>{{ui:so_severity}}</th><th>{{ui:so_lens}}</th><th>{{ui:so_action}}</th><th>{{ui:so_evidence}}</th></tr></thead><tbody>{{rows}}</tbody></table></div>
-<!--/part-->
-<!--part:inconclusive_table-->
-<div class="table-wrap"><table class="so-table"><thead><tr><th>{{ui:so_source}}</th><th>{{ui:so_check}}</th><th>{{ui:so_reason}}</th></tr></thead><tbody>{{rows}}</tbody></table></div>
+<!--part:deferred_item-->
+<li><strong>{{item}}</strong><p class="so-sub"><strong>{{ui:so_reason}}:</strong> {{reason}}</p>{{revisit}}</li>
 <!--/part-->
 <!--part:skill_eval-->
-<section class="so-card" id="so-skill-eval">
-  <h2>{{ui:so_skill_eval}}</h2>
-  <p>{{gate_chip}}</p>
-  <div class="so-meta"><span>{{ui:so_skill}}: <code>{{skill_name}}</code></span><span>{{ui:so_mode}}: {{mode}}</span><span>{{ui:so_reference}}: {{reference}}</span><span>{{ui:so_results}}: {{results}}</span></div>
-  <p><strong>{{ui:so_arms}}:</strong> {{arms}}</p>
-  {{fallback}}
+<section class="so-section" id="so-skill-eval">
+  <span class="so-lbl">{{ui:so_skill}}</span>
+  <h2 class="so-h2">{{ui:so_skill_eval}}</h2>
+  <div class="card so-skill">
+    <p>{{gate}}</p>
+    <div class="so-meta"><span>{{ui:so_skill}}: <code>{{skill_name}}</code></span><span>{{ui:so_mode}}: {{mode}}</span><span>{{ui:so_reference}}: {{reference}}</span><span>{{ui:so_results}}: {{results}}</span></div>
+    <p><strong>{{ui:so_arms}}:</strong> {{arms}}</p>
+    {{fallback}}
+  </div>
 </section>
+<!--/part-->
+<!--part:figure-->
+<div class="so-fig" style="flex:{{grow}} 1 {{basis}}px">{{figure}}<p class="so-cap">{{badge}}{{caption}}</p></div>
+<!--/part-->
+<!--part:uc_layout-->
+<div class="split">
+  <aside class="side">
+    <span class="lbl">{{ui:so_uc_index}}</span>{{side}}
+  </aside>
+  <div class="main-col">{{ucs}}</div>
+</div>
+<!--/part-->
+<!--part:side_link-->
+<a href="#{{id}}"><strong>{{uid}}</strong> {{title}}</a>
+<!--/part-->
+<!--part:uc-->
+<section class="uc so-uc" id="{{anchor}}">
+  <header class="so-uc-head">
+    <h2><span class="so-ucid">{{uid}}</span> {{title}}</h2>
+    <p class="so-body">{{summary}}</p>
+    <p class="so-tags">{{kinds}}</p>
+  </header>
+  {{scenarios}}
+</section>
+<!--/part-->
+<!--part:scenario-->
+<article class="card so-scn {{kind}}" id="{{anchor}}">
+  <header><span class="so-tag {{kind}}">{{kind_label}}</span><h3>{{title}}</h3></header>
+  <p class="so-body">{{narrative}}</p>
+  {{seen}}
+  {{behind}}
+</article>
+<!--/part-->
+<!--part:scn_block-->
+<div class="so-block"><div class="so-lbl">{{heading}}</div>{{body}}</div>
+<!--/part-->
+<!--part:trace-->
+<div class="so-trace">{{title}}<ol class="so-steps">{{steps}}</ol></div>
+<!--/part-->
+<!--part:step-->
+<li class="so-step {{direction}}"><span class="so-kind">{{kind}}</span><div><span class="so-step-label">{{label}}</span>{{detail}}</div></li>
+<!--/part-->
+<!--part:lens_tab-->
+<button type="button" class="so-lt{{muted}}" role="tab" id="lt-{{name}}" data-lens-btn="{{name}}" aria-selected="{{pressed}}" aria-controls="lens-{{name}}"><i class="so-dot {{cls}}" aria-hidden="true"></i>{{label}}{{note}}</button>
+<!--/part-->
+<!--part:lens_panel-->
+<div class="so-lens{{active}}" role="tabpanel" id="lens-{{name}}" aria-labelledby="lt-{{name}}">
+  <div class="so-lens-head">
+    <p class="so-question">{{question}}</p>
+    <div class="so-lens-title"><h3>{{lens}}</h3>{{pill}}</div>
+    <p class="so-assess"><span class="so-lbl">{{ui:so_assessment}}</span>{{summary}}</p>
+  </div>
+  {{body}}
+</div>
+<!--/part-->
+<!--part:highlight-->
+<article class="card so-hl"><h4>{{title}}</h4><p>{{detail}}</p>{{refs}}</article>
 <!--/part-->

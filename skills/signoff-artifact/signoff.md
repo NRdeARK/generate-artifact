@@ -2,48 +2,62 @@
 
 The Owner-facing summary is `dev-flow/docs/signoff-contract.md`. This file is the validator's own reference and must match `scripts/signoff_sync.py`. The script is the source of truth.
 
+A sign-off page is for finished work, for the person who signs it off. It answers four questions: what changed in each repo (in words), what each use case does in every scenario (with proof), how the work looks through five lenses, and what was left for later on purpose. Process noise (commit tables, test-name lists, review rounds, unfinished checks) does not belong here.
+
 ## Top level
-`schema` (`signoff/1`), `generated_at`, `work`, `summary`, `use_cases[]`, `review_rounds[]`, `lenses`, `open_items[]`, `inconclusive_checks[]`, `out_of_scope[]`, optional `skill_eval`. All lists are required (they may be empty).
+`schema` (`signoff/1`), `generated_at`, `work`, `summary`, `use_cases[]`, `lenses`, `deferred[]`, optional `skill_eval`. All lists are required (they may be empty, except where noted).
 
 | Object | Fields |
 |---|---|
 | `work` | `slug`, `title`, `branch`, `verdict`, `repos[]` (at least one), optional `scope_links[]` `{label, path_or_url}` |
-| `work.repos[]` | `name`, optional `branch`, `base_commit`, `commits[]` `{sha, message}` |
+| `work.repos[]` | `name` (unique), `summary` (plain words: what was built or changed), optional `branch`, `highlights[]` (key areas, strings), `unit_tests` `{passed, total}` |
 | `summary` | `goal`, `outcome`, optional `highlight` |
-| `use_cases[]` | `id` (unique), `title`, `summary`, `commits[]` (shas), `tests[]` `{name, status, evidence}`, `review_verdict` |
-| `review_rounds[]` | `round` (unique integer), `reviewer` `{name, vendor, mode?}`, `verdict`, optional `report_ref`, `review_ref`, `findings[]` `{id, severity, lens, summary, action, evidence, reason?}` |
-| `lenses` | exactly `correctness`, `quality`, `fit`, `experience`, `responsibility`; each `{status, evidence, reason?}` |
-| `inconclusive_checks[]` | `{check, reason}` |
+| `use_cases[]` | `id` (unique), `title`, `summary`, `scenarios[]` (at least one) |
+| `scenarios[]` | `id` (unique in the use case), `kind`, `title`, `narrative`, and at least one of `screenshots[]`, `diagram`, `trace` |
+| `screenshots[]`, `lenses.*.screenshots[]` | `src`, `caption`, `viewport` (free text such as `Desktop 1280px`, `Mobile 360px`) |
+| `diagram` | `src`, `caption` (an SVG flow diagram, or any allowed image) |
+| `trace` | optional `title`, `steps[]` (at least one) `{kind, label, detail?}`; `detail` is the raw payload (request, command, response, output), shown as code and never translated |
+| `lenses` | exactly `correctness`, `quality`, `fit`, `experience`, `responsibility`; each `{status, summary, highlights[], reason?, screenshots[]?}` |
+| `lenses.*.highlights[]` | `title`, `detail`, optional `refs[]` (scenario ids as `UC-id/scenario-id`, for example `UC1/s1`) |
+| `deferred[]` | `item`, `reason`, optional `revisit` (what would bring it back) |
 | `skill_eval` | `skill_name`, `mode`, `reference`, `gate_verdict`, `arms[]` (strings or objects), `results_link`, optional `fallback_note` |
 
 ## Enums
-- `verdict` (work, review, round): `ready`, `changes-needed`, `blocked`, `inconclusive`
-- lens `status`: `pass`, `concern`, `n/a`, `inconclusive`
-- test `status`: `pass`, `fail`, `inconclusive`
-- finding `severity`: `blocker`, `major`, `minor`, `nit`; `lens`: one of the five
-- `skill_eval.mode`: `new`, `update`; `gate_verdict`: `pass`, `block`, `inconclusive`
-
-A finding is **open** unless its `action` is `fixed`, `resolved` or `no-change`.
+- `work.verdict`: `ready`, `changes-needed`, `blocked`
+- lens `status`: `pass`, `concern`, `n/a`
+- scenario `kind`: `good`, `bad`, `edge`
+- trace step `kind`: `request`, `call`, `command` (sent out), `response`, `output`, `assertion` (came back), `note`
+- `skill_eval.mode`: `new`, `update`; `gate_verdict`: `pass`, `block`
+- `inconclusive` is **not** a value anywhere. It is rejected (`inconclusive-not-allowed`).
 
 ## Findings by code
 | Code | Severity | Meaning |
 |---|---|---|
 | `bad-schema`, `missing-field`, `bad-shape`, `bad-status` | error | wrong id, absent field, wrong type, value outside the enum |
+| `inconclusive-not-allowed` | error | an `inconclusive` status. Unfinished work blocks sign-off: run the check, or defer it under `deferred` with a reason |
+| `removed-section`, `removed-field` | error | v1 content that no longer belongs: `review_rounds`, `inconclusive_checks`, `open_items`, `out_of_scope`, use-case `tests` / `commits` / `review_verdict`, repo `commits` |
 | `missing-lens`, `duplicate-lens`, `unknown-lens` | error | the five lenses must each appear exactly once |
-| `na-no-reason` | error | `n/a` outside `experience` needs a non-blank `reason` |
-| `duplicate-id` | error | repeated use-case id or round number |
+| `na-no-reason` | error | `n/a` needs a non-blank `reason`; the reader sees it as the explanation |
+| `duplicate-id` | error | repeated use-case id, scenario id (within a use case) or repo name |
+| `no-evidence` | error | a scenario has no screenshot, no diagram and no trace steps |
+| `bad-ref` | error | a lens highlight `refs[]` entry is not an existing `UC-id/scenario-id` |
 | `bad-link` | error | not an https URL and not a workspace-confined relative path (`..`, absolute, drive letter, backslash, scheme such as `javascript:`, credentials, port). Never rendered as a link |
-| `ready-with-open-blocker`, `ready-with-inconclusive` | warning | `work.verdict` is `ready` while a blocker finding is open or a lens is inconclusive |
-| `unknown-commit` | warning | a use-case commit is not listed under any repo |
+| `bad-media` | error | a screenshot or diagram path that is unsafe (same rules as `bad-link`, https not allowed), has an extension other than `.png .jpg .jpeg .webp .svg`, is not valid content for its extension, or is an SVG that cannot be used (not an SVG, DOCTYPE/ENTITY, no viewBox) |
+| `media-missing`, `media-too-large` | error | the file does not exist (media is embedded, so it must), or is over 3 MB |
+| `svg-sanitized` | warning | an SVG held scripts, event handlers, external references or other disallowed parts; they are stripped when the page is built |
+| `ready-with-failing-tests` | warning | `work.verdict` is `ready` while a repo reports `passed < total` |
 | `fallback-note-missing` | warning | `skill_eval.results_link` is a workspace file but `fallback_note` is blank |
 | `th-missing`, `th-stale` | warning | Thai absent or out of date in `<stem>.th.json` |
 | `link-missing` | info | a relative link target does not exist yet (shown, never counted) |
 
 ## Rendering
-- Status chips use the shared `.st-pass|block|inconclusive|concern` classes: text label plus marker plus border style, so colour is never the only cue.
-- Inconclusive checks, inconclusive tests and inconclusive lenses appear in one amber dashed section. Test counts never include them as passed.
+- Three in-page tabs: `#overview`, `#usecases`, `#lenses`. The lenses tab has five pill sub-tabs; `experience` with status `n/a` is muted and shows its reason, never hidden.
+- Overview: hero (title, goal, outcome, verdict pill, scope links), one card per repo (summary, key areas, one quiet unit-test line), deferred items.
+- Use cases: a side index and, per use case, every scenario with its tag (good, bad, edge), narrative, screenshots (with a viewport badge), the flow diagram and the step trace. Images are embedded (a raster is wrapped in an inline SVG; an SVG is sanitized and its ids are made unique), and every image opens in the shared zoom viewer.
+- Lenses: question, status pill, assessment, evidence cards (linking to scenarios), screenshots (experience) and, for quality, the per-repo unit-test line.
+- Status is a small shape plus a word (circle pass, diamond concern, square block, dash n/a), so colour is never the only cue.
+- Nothing is collapsed and `@media print` shows every tab and every lens.
 - Relative links are written relative to the output folder.
-- Nothing is collapsed, so a printout shows everything (`@media print` keeps cards together).
 
 ## Thai file
-`<stem>.th.json`: `{key: {source_hash, text: {path: thai}}}`. Keys: `work`, `summary`, `uc.<id>`, `round.<n>`, `lenses`, `open_items`, `out_of_scope`, `inconclusive_checks`, `skill_eval`. Ids, shas, names, statuses, verdicts, paths and commit messages are never translated. Use `i18n-diff` for the exact keys, hashes and English text.
+`<stem>.th.json`: `{key: {source_hash, text: {path: thai}}}`. Keys: `work`, `summary`, `repo.<name>`, `uc.<id>`, `lenses`, `deferred`, `skill_eval`. Ids, names, statuses, verdicts, viewports, paths and trace `detail` payloads are never translated. Use `i18n-diff` for the exact keys, hashes and English text.

@@ -255,9 +255,9 @@ def check_lenses(c, data):
         if name not in LENSES:
             c.error("unknown-lens", f"lenses.{name}", f"'{name}' is not one of {', '.join(LENSES)}.")
     for name in LENSES:
-        lens = lenses.get(name)
-        if lens is None:
+        if name not in lenses:
             continue
+        lens = lenses[name]
         where = f"lenses.{name}"
         if not isinstance(lens, dict):
             c.error("bad-shape", where, "must be an object {status, evidence}.")
@@ -294,9 +294,11 @@ def check_tail(c, data):
             c.error("bad-shape", f"skill_eval.arms[{index}]", f"must be a string or an object, found {arm!r:.60}.")
     c.get(skill, "fallback_note", str, "skill_eval", required=False)
     link = c.link(skill["results_link"], "skill_eval.results_link") if c.get(skill, "results_link", str, "skill_eval") else None
-    if link and link[0] == "path" and not str(skill.get("fallback_note") or "").strip():
+    rendered_page = link and link[0] == "path" and link[1].suffix.lower() in (".html", ".htm")
+    if link and link[0] == "path" and not rendered_page and not str(skill.get("fallback_note") or "").strip():
         c.warn("fallback-note-missing", "skill_eval.fallback_note",
-               "results_link points to a workspace file, so fallback_note must say why the skill-eval page is not used.")
+               "results_link points to a workspace file that is not the rendered skill-eval page (.html), "
+               "so fallback_note must say why (plugin unavailable or explicit override).")
 
 
 def duplicate_lens_keys(text):
@@ -427,9 +429,10 @@ class Signoff(_Renderer):
     def verdict(self, value, big=False):
         return self.chip(value, "so_v_" + value.replace("-", "_"), big)
 
-    def ref(self, value, label=None):
-        """A link only when it passes the same check as validation; otherwise plain escaped text."""
-        text = core.esc(label or value)
+    def ref(self, value, label=None, label_html=None):
+        """A link only when it passes the same check as validation; otherwise plain escaped text.
+        label_html is trusted markup (a translated label); label is plain text."""
+        text = label_html or core.esc(label or value)
         link = classify_link(self.root, value)
         href = href_for(link, self.out_dir) if link else None
         return f'<a class="ref" href="{core.esc(href, quote=True)}">{text}</a>' if href else text
@@ -517,7 +520,8 @@ class Signoff(_Renderer):
 
     def page(self):
         data, work = self.data, self.data["work"]
-        links = "".join(f'<span>{self.ref(s["path_or_url"], s["label"])}</span> ' for s in work.get("scope_links", []))
+        links = "".join(f'<span>{self.ref(s["path_or_url"], label_html=self.tx("work", f"scope_links.{i}.label"))}</span> '
+                        for i, s in enumerate(work.get("scope_links", [])))
         highlight = f'<p class="so-hl">{self.tx("summary", "highlight")}</p>' if data["summary"].get("highlight") else ""
         content = self.fill(
             self.template("signoff.html"), summary_heading=f'{self.ui("so_title")}: {self.tx("work", "title")}',

@@ -61,6 +61,13 @@ class ValidateTests(TmpCase):
         self.assertEqual(code, 1)
         self.assertIn("duplicate-lens", out)
 
+    def test_null_lens_is_an_error_not_a_crash(self):
+        data = load()
+        data["lenses"]["fit"] = None
+        self.assertIn("bad-shape", codes(data, "error"))
+        code, _ = run("render", str(self.write(data)))
+        self.assertEqual(code, 1)
+
     def test_unknown_lens_and_blank_evidence(self):
         data = load()
         data["lenses"]["style"] = {"status": "pass", "evidence": "x"}
@@ -143,6 +150,9 @@ class ValidateTests(TmpCase):
         self.assertIn("fallback-note-missing", codes(data, "warning"))
         data["skill_eval"]["fallback_note"] = "Skill-eval plugin unavailable."
         self.assertNotIn("fallback-note-missing", codes(data))
+        data["skill_eval"]["results_link"] = "skill-eval.html"  # the rendered page needs no fallback note
+        del data["skill_eval"]["fallback_note"]
+        self.assertNotIn("fallback-note-missing", codes(data))
         data = load()
         del data["skill_eval"]
         self.assertEqual(codes(data, "error"), [])
@@ -179,6 +189,11 @@ class RenderTests(TmpCase):
         self.assertIn('data-l="th"', page)
         self.assertIn("สรุป PDF: หน้าสแกน", page)
         self.assertTrue((self.tmp / "fonts").is_dir())
+
+    def test_scope_link_labels_are_translated(self):
+        shutil.copy(FIXTURE.with_name("signoff.th.json"), self.tmp / "signoff.th.json")
+        page = self.render(load())
+        self.assertIn('data-l="th">รายงานขอบเขต</span></a>', page)
 
     def test_output_flag_and_dry_run(self):
         path = self.write(load())

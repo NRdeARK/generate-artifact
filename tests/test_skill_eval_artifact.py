@@ -1,0 +1,447 @@
+import contextlib
+import copy
+import io
+import json
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+SKILL = REPO / "skills" / "skill-eval-artifact"
+SAMPLE = SKILL / "examples" / "sample-skill-eval"
+SCRIPT = SKILL / "scripts" / "skill_eval_sync.py"
+sys.path.insert(0, str(SKILL / "scripts"))
+
+import skill_eval_sync as se  # noqa: E402
+
+
+def run(*argv):
+    import logging
+    out, err = io.StringIO(), io.StringIO()
+    handler = logging.StreamHandler(err)  # basicConfig binds the first stderr only, so capture logs explicitly
+    handler.setFormatter(logging.Formatter("%(message)s"))
+    se.log.addHandler(handler)
+    try:
+        with contextlib.redirect_stdout(out):
+            code = se.main(list(argv))
+    finally:
+        se.log.removeHandler(handler)
+    return code, out.getvalue(), err.getvalue()
+
+
+def sample():
+    return json.loads((SAMPLE / "skill-eval.json").read_text(encoding="utf-8"))
+
+
+class Workspace:
+    """A temp copy of the sample so tests can edit it."""
+
+    def __enter__(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        shutil.copytree(SAMPLE, self.tmp / "ws")
+        self.root = self.tmp / "ws"
+        self.json = self.root / "skill-eval.json"
+        return self
+
+    def write(self, data):
+        self.json.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    def __exit__(self, *exc):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+
+def codes(data, root=SAMPLE, **kw):
+    return {f.code: f for f in se.validate_result(data, root, **kw)}
+
+
+class ValidateTests(unittest.TestCase):
+    def test_sample_is_clean_in_strict_mode(self):
+        code, _, err = run("validate", str(SAMPLE / "skill-eval.json"), "--strict")
+        self.assertEqual(code, 0, err)
+        self.assertIn("0 error(s), 0 warning(s)", err)
+
+    def test_wrong_schema_id_is_an_error(self):
+        d = sample()
+        d["schema"] = "skill-eval/1"
+        self.assertIn("schema", codes(d))
+
+    def test_arm_order_is_reference_then_new(self):
+        d = sample()
+        d["arms"].reverse()
+        self.assertIn("arm-order", codes(d))
+        d = sample()
+        d["reference"] = "old"  # arms still say none
+        d["reference_reason"] = None
+        self.assertIn("arm-order", codes(d))
+
+    def test_old_reference_arm_order_is_accepted(self):
+        d = sample()
+        d["reference"], d["reference_reason"] = "old", None
+        d["arms"][0]["arm"] = "old"
+        for case in d["evals"]:
+            for v in case["variants"].values():
+                v["old"] = v.pop("none")
+        for r in d["runs"]:
+            if r["arm"] == "none":
+                r["arm"] = "old"
+        self.assertNotIn("arm-order", codes(d))
+        self.assertEqual([f for f in se.validate_result(d, SAMPLE) if f.severity == "error"], [])
+
+    def test_reference_differing_from_default_needs_a_reason(self):
+        d = sample()  # mode update, reference none
+        d["reference_reason"] = None
+        self.assertIn("reference-reason", codes(d))
+
+    def test_mode_new_with_reference_none_needs_no_reason(self):
+        d = sample()
+        d["skill"]["mode"], d["reference_reason"] = "new", None
+        self.assertEqual([f for f in se.validate_result(d, SAMPLE) if f.severity == "error"], [])
+
+    def test_update_without_a_regression_case_warns(self):
+        d = sample()
+        for case in d["evals"]:
+            case["regression"] = False
+        self.assertEqual(codes(d)["regression-case"].severity, "warning")
+
+    def test_bad_gate_verdict_and_bad_cell_are_errors(self):
+        d = sample()
+        d["gate"]["verdict"] = "maybe"
+        d["evals"][0]["variants"]["full"]["new"] = "ok"
+        found = codes(d)
+        self.assertIn("gate-verdict", found)
+        self.assertIn("variant-cell", found)
+
+    def test_run_must_reference_known_case_arm_and_variant_number(self):
+        d = sample()
+        d["runs"][0]["eval_id"] = 99
+        d["runs"][1]["run"] = 3  # short is run 2
+        d["runs"][2]["arm"] = "old"
+        self.assertEqual(sum(f.code == "run-ref" for f in se.validate_result(d, SAMPLE)), 3)
+
+    def test_errored_count_mismatch_warns(self):
+        d = sample()
+        d["arms"][0]["errored_runs"] = 0
+        self.assertIn("errored-count", codes(d))
+
+    def test_missing_file_exits_2(self):
+        code, _, err = run("validate", str(SAMPLE / "nope.json"))
+        self.assertEqual(code, 2)
+        self.assertIn("does not exist", err)
+
+    def test_invalid_json_exits_2(self):
+        with Workspace() as ws:
+            ws.json.write_text("{ not json", encoding="utf-8")
+            self.assertEqual(run("validate", str(ws.json))[0], 2)
+
+
+class GateFidelityTests(unittest.TestCase):
+    """The page shows the supplied verdict; it never recomputes one."""
+
+    def render(self, mutate):
+        d = sample()
+        mutate(d)
+        with Workspace() as ws:
+            ws.write(d)
+            out = ws.root / "out.html"
+            code, _, err = run("render", str(ws.json), "-o", str(out))
+            self.assertEqual(code, 0, err)
+            return out.read_text(encoding="utf-8")
+
+    def test_block_is_red_with_marker_class_and_lists_blocked_by_and_reasons(self):
+        page = self.render(lambda d: None)
+        self.assertIn('class="badge st-block"', page)
+        self.assertIn("se-gate-block", page)
+        self.assertIn("a new-arm variant failed", page)
+        self.assertIn("new arm fails: eval 1 full", page)
+
+    def test_inconclusive_is_shown_unchanged_even_when_a_variant_failed(self):
+        def mutate(d):
+            d["gate"] = {"verdict": "inconclusive", "blocked_by": [], "reasons": ["new arm eval 2 thai_typo errored"]}
+            d["evals"][1]["variants"]["thai_typo"]["new"] = "error"
+        page = self.render(mutate)
+        self.assertIn("se-gate-inconclusive", page)
+        self.assertIn("st-inconclusive", page)
+        self.assertNotIn("se-gate-block", page)
+        self.assertIn("errored-runs", page)  # errored runs section still present
+
+    def test_pass_is_shown_as_supplied(self):
+        def mutate(d):
+            d["gate"] = {"verdict": "pass", "blocked_by": [], "reasons": ["all pass"]}
+        page = self.render(mutate)
+        self.assertIn("se-gate-pass", page)
+        self.assertIn("st-pass", page)
+
+    def test_inconsistent_pass_warns_but_is_not_rewritten(self):
+        d = sample()
+        d["gate"] = {"verdict": "pass", "blocked_by": [], "reasons": []}
+        self.assertEqual(codes(d)["gate-inconsistent"].severity, "warning")
+
+
+class RenderTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = Path(tempfile.mkdtemp())
+        cls.out = cls.tmp / "page.html"
+        code, _, err = run("render", str(SAMPLE / "skill-eval.json"), "-o", str(cls.out))
+        assert code == 0, err
+        cls.page = cls.out.read_text(encoding="utf-8")
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def test_top_card_shows_skill_mode_goal_reference_and_models(self):
+        for text in ("pdf-summary", "update", "Prove the update keeps", "none (no skill)", "adds a whole new capability",
+                     "haiku", "sonnet", "2026-11-23T09:30:00Z"):
+            self.assertIn(text, self.page)
+
+    def test_arm_rows_follow_arms_order(self):
+        table = self.page.split('class="tblset tblset-se-arms"')[1].split("tbl-flip")[0]
+        self.assertLess(table.index("No skill (baseline)"), table.index("New version"))
+        self.assertIn("5/6", table)
+        self.assertIn("2/6", table)
+
+    def test_matrix_has_each_case_variant_and_regression_badge(self):
+        matrix = self.page.split('class="tblset tblset-se-matrix"')[1]
+        for text in ("handles scanned pages", "keeps the basic summary format", "regression", "Thai with typos"):
+            self.assertIn(text, matrix)
+
+    def test_status_chips_carry_non_color_classes(self):
+        for cls in ("st-pass", "st-block", "st-concern", "st-inconclusive"):
+            self.assertIn(cls, self.page)
+
+    def test_errored_runs_section_lists_the_error(self):
+        self.assertIn('id="errored-runs"', self.page)
+        self.assertIn("claude CLI timed out", self.page)
+
+    def test_no_errored_section_without_errors(self):
+        d = sample()
+        d["runs"] = [r for r in d["runs"] if r["status"] != "error"]
+        d["arms"][0]["errored_runs"] = 0
+        with Workspace() as ws:
+            ws.write(d)
+            out = ws.root / "o.html"
+            self.assertEqual(run("render", str(ws.json), "-o", str(out))[0], 0)
+            self.assertNotIn('id="errored-runs"', out.read_text(encoding="utf-8"))
+
+    def test_errored_section_shown_for_non_null_error_even_if_status_graded(self):
+        d = sample()
+        d["runs"] = [r for r in d["runs"] if r["status"] != "error"]
+        d["runs"][0]["error"] = "late failure"
+        d["arms"][0]["errored_runs"] = 1 if d["runs"][0]["arm"] == "none" else 0
+        d["arms"][1]["errored_runs"] = 1 if d["runs"][0]["arm"] == "new" else 0
+        with Workspace() as ws:
+            ws.write(d)
+            out = ws.root / "o.html"
+            self.assertEqual(run("render", str(ws.json), "-o", str(out))[0], 0)
+            self.assertIn("late failure", out.read_text(encoding="utf-8"))
+
+    def test_notes_card_is_rendered(self):
+        self.assertIn("variants passed: new 5/6, none 2/6", self.page)
+
+    def test_failed_assertions_are_inlined_from_adjacent_grading_json(self):
+        self.assertIn("<details", self.page)
+        self.assertIn("The output says the pages were OCR", self.page)
+        self.assertIn("never mentions OCR", self.page)
+        self.assertNotIn("The summary mentions the document title", self.page)  # a passed assertion is not inlined
+
+    def test_default_output_is_stem_html_next_to_input(self):
+        with Workspace() as ws:
+            self.assertEqual(run("render", str(ws.json))[0], 0)
+            self.assertTrue((ws.root / "skill-eval.html").is_file())
+
+    def test_dry_run_writes_nothing(self):
+        with Workspace() as ws:
+            code, _, err = run("render", str(ws.json), "--dry-run")
+            self.assertEqual(code, 0)
+            self.assertIn("would write", err)
+            self.assertFalse((ws.root / "skill-eval.html").exists())
+            self.assertFalse((ws.root / "fonts").exists())
+
+    def test_render_refuses_invalid_data(self):
+        d = sample()
+        d["schema"] = "nope"
+        with Workspace() as ws:
+            ws.write(d)
+            code, _, _ = run("render", str(ws.json))
+            self.assertEqual(code, 1)
+            self.assertFalse((ws.root / "skill-eval.html").exists())
+
+
+class GradingFallbackTests(unittest.TestCase):
+    def test_absent_grading_json_shows_a_notice(self):
+        with Workspace() as ws:
+            (ws.root / "eval-1" / "new" / "run-1" / "grading.json").unlink()
+            out = ws.root / "o.html"
+            self.assertEqual(run("render", str(ws.json), "-o", str(out))[0], 0)
+            self.assertIn("grading.json not found", out.read_text(encoding="utf-8"))
+
+    def test_corrupt_grading_json_shows_a_notice_and_does_not_crash(self):
+        with Workspace() as ws:
+            (ws.root / "eval-1" / "new" / "run-1" / "grading.json").write_text("{ broken", encoding="utf-8")
+            out = ws.root / "o.html"
+            self.assertEqual(run("render", str(ws.json), "-o", str(out))[0], 0)
+            self.assertIn("grading.json is unreadable", out.read_text(encoding="utf-8"))
+
+    def test_wrong_shape_grading_json_is_unreadable_not_a_crash(self):
+        with Workspace() as ws:
+            (ws.root / "eval-1" / "new" / "run-1" / "grading.json").write_text('{"expectations": 5}', encoding="utf-8")
+            items, notice = se.failed_assertions(ws.root, {"grading": "eval-1/new/run-1/grading.json"})
+            self.assertEqual(items, [])
+            self.assertTrue(notice.startswith("unreadable"))
+
+    def test_failed_assertions_helper(self):
+        items, notice = se.failed_assertions(SAMPLE, {"grading": "eval-1/new/run-1/grading.json"})
+        self.assertIsNone(notice)
+        self.assertEqual(len(items), 1)
+        self.assertIn("OCR", items[0][0])
+
+
+class PathSafetyTests(unittest.TestCase):
+    BAD = ["../outside.md", "/etc/passwd", "C:/x/y.md", "eval-1\\new\\g.json", "javascript:alert(1)", "file:///x", "a/../../b"]
+
+    def test_validate_rejects_unsafe_transcript_and_grading_paths(self):
+        for bad in self.BAD:
+            for key in ("transcript", "grading"):
+                d = sample()
+                d["runs"][0][key] = bad
+                self.assertIn("path-unsafe", codes(d), f"{key}={bad}")
+
+    def test_failed_assertions_never_reads_outside_the_workspace(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            outside = Path(tmp) / "secret.json"
+            outside.write_text('{"expectations": [{"text": "LEAK", "passed": false, "evidence": "x"}]}', encoding="utf-8")
+            root = Path(tmp) / "ws"
+            root.mkdir()
+            items, notice = se.failed_assertions(root, {"grading": "../secret.json"})
+            self.assertEqual((items, notice), ([], "unsafe"))
+
+    def test_render_refuses_a_traversal_path(self):
+        d = sample()
+        d["runs"][0]["grading"] = "../outside.json"
+        with Workspace() as ws:
+            ws.write(d)
+            code, _, err = run("render", str(ws.json))
+            self.assertEqual(code, 1)
+            self.assertIn("path-unsafe", err)
+
+
+class EscapingTests(unittest.TestCase):
+    def test_all_free_text_is_escaped(self):
+        evil = '<script>alert("x")</script>'
+        d = sample()
+        d["goal"] = evil
+        d["reference_reason"] = evil
+        d["skill"]["name"] = evil
+        d["arms"][0]["label"] = evil
+        d["evals"][0]["behavior"] = evil
+        d["gate"]["reasons"] = [evil]
+        d["notes"] = [evil]
+        d["runs"][0]["error"] = evil
+        d["runs"][0]["status"] = "error"
+        with Workspace() as ws:
+            ws.write(d)
+            (ws.root / "eval-1" / "new" / "run-1" / "grading.json").write_text(json.dumps(
+                {"expectations": [{"text": evil, "passed": False, "evidence": evil}]}), encoding="utf-8")
+            out = ws.root / "o.html"
+            code, _, err = run("render", str(ws.json), "-o", str(out))
+            self.assertEqual(code, 0, err)
+            page = out.read_text(encoding="utf-8")
+        self.assertNotIn(evil, page)
+        self.assertNotIn('<script>alert', page)
+        self.assertIn("&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;", page)
+
+
+class I18nTests(unittest.TestCase):
+    def test_sample_thai_is_current(self):
+        code, out, _ = run("i18n-diff", str(SAMPLE / "skill-eval.json"))
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(out), [])
+
+    def test_changed_english_makes_thai_stale(self):
+        d = sample()
+        d["goal"] = "A different goal."
+        with Workspace() as ws:
+            ws.write(d)
+            code, out, _ = run("i18n-diff", str(ws.json))
+        self.assertEqual(code, 0)
+        todo = json.loads(out)
+        self.assertEqual([(t["key"], t["status"]) for t in todo], [("goal", "stale")])
+
+    def test_missing_th_file_lists_everything_and_validate_warns_only(self):
+        with Workspace() as ws:
+            (ws.root / "skill-eval.th.json").unlink()
+            todo = json.loads(run("i18n-diff", str(ws.json))[1])
+            self.assertTrue(todo and all(t["status"] == "missing" for t in todo))
+            self.assertEqual(run("validate", str(ws.json))[0], 0)
+            code, _, err = run("validate", str(ws.json), "--strict")
+            self.assertEqual(code, 1)
+            self.assertIn("th-missing-file", err)
+
+    def test_render_has_both_languages_and_toggle(self):
+        with Workspace() as ws:
+            out = ws.root / "o.html"
+            run("render", str(ws.json), "-o", str(out))
+            page = out.read_text(encoding="utf-8")
+        self.assertIn('data-l="en">Prove the update keeps', page)
+        self.assertIn('data-l="th">ตรวจว่าเวอร์ชันอัปเดต', page)
+        self.assertIn('data-set-lang="th"', page)
+        self.assertIn('data-l="th">ผลทดสอบสกิล', page)
+
+    def test_missing_thai_falls_back_to_english(self):
+        with Workspace() as ws:
+            (ws.root / "skill-eval.th.json").unlink()
+            out = ws.root / "o.html"
+            run("render", str(ws.json), "-o", str(out))
+            page = out.read_text(encoding="utf-8")
+        self.assertIn('data-l="th">Prove the update keeps', page)
+
+    def test_every_se_key_exists_in_both_catalogs_and_is_used(self):
+        en = json.loads((REPO / "shared" / "i18n" / "en.json").read_text(encoding="utf-8"))
+        th = json.loads((REPO / "shared" / "i18n" / "th.json").read_text(encoding="utf-8"))
+        se_en = {k for k in en if k.startswith("se_")}
+        self.assertEqual(se_en, {k for k in th if k.startswith("se_")})
+        sources = SCRIPT.read_text(encoding="utf-8") + (SKILL / "templates" / "skill_eval.html").read_text(encoding="utf-8")
+        static = set(re.findall(r"(?<![A-Za-z0-9_])se_[a-z_]*[a-z]", sources)) - {"se_mode", "se_ref", "se_verdict", "se_blocked", "se_var", "se_cell"}
+        dynamic = {f"se_{p}_{v}" for p, vs in (("mode", se.MODES), ("ref", ("none", "old")), ("verdict", se.VERDICTS),
+                                                ("blocked", se.BLOCKED_BY), ("var", se.VARIANTS), ("cell", se.CELLS)) for v in vs}
+        self.assertEqual((static | dynamic) - se_en, set(), "keys used in code but absent from en.json")
+        self.assertEqual(se_en - static - dynamic, set(), "keys in en.json that nothing uses")
+
+
+class SharedMissingTests(unittest.TestCase):
+    def test_missing_shared_exits_2_with_a_clear_message(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            plugin = Path(tmp) / "plugin"
+            shutil.copytree(SKILL, plugin / "skills" / "skill-eval-artifact", ignore=shutil.ignore_patterns("__pycache__"))
+            proc = subprocess.run([sys.executable, str(plugin / "skills" / "skill-eval-artifact" / "scripts" / "skill_eval_sync.py"),
+                                   "validate", str(SAMPLE / "skill-eval.json")], capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(proc.returncode, 2, proc.stderr)
+        self.assertIn("shared/", proc.stderr)
+        self.assertNotIn("Traceback", proc.stderr)
+
+    def test_cli_runs_as_a_script(self):
+        proc = subprocess.run([sys.executable, str(SCRIPT), "validate", str(SAMPLE / "skill-eval.json"), "--strict"],
+                              capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
+
+class ContractAlignmentTests(unittest.TestCase):
+    def test_contract_example_validates(self):
+        contract = REPO.parent / "dev-flow" / "docs" / "skill-eval-contract.md"
+        if not contract.is_file():
+            self.skipTest("dev-flow contract not found next to this repo (inconclusive)")
+        blocks = re.findall(r"```json\n(\{.*?\n\})\n```", contract.read_text(encoding="utf-8"), re.DOTALL)
+        data = next((json.loads(b) for b in blocks if '"schema": "skill-eval/2"' in b), None)
+        self.assertIsNotNone(data)
+        errors = [f for f in se.validate_result(data, SAMPLE, th_exists=True) if f.severity == "error"]
+        # the contract example trims runs[]; path-unsafe/run-ref errors would show real drift
+        self.assertEqual([str(f) for f in errors], [])
+
+
+if __name__ == "__main__":
+    unittest.main()

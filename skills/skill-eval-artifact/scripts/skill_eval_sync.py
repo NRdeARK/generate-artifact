@@ -296,7 +296,8 @@ def check(path, strict):
 # --------------------------------------------------------------------------- run files: transcript.md and grading.json
 
 LONG_CHARS, LONG_LINES, SNIPPET = 400, 8, 100  # longer chat text is collapsed behind its first line
-SECTION = re.compile(r"^## (Prompt|Assistant|Final result|Tool call: .+|Tool result)[ \t]*$", re.M)
+SECTION = re.compile(r"^## (Prompt|Assistant|Final result|Tool call: .+|Tool result)[ \t]*$")
+FENCE_OPEN = re.compile(r"^(`{3,}|~{3,})(.*)$")
 
 
 def read_workspace_file(root, rel):
@@ -346,15 +347,31 @@ def _unfence(body):
 def parse_transcript(text):
     """Chat turns from a dev-flow transcript.md: [{'role': 'user'|'assistant', 'text'} | {'role': 'tool', 'name', 'args', 'result'}].
     A tool call takes the Tool result that follows it; a Final result that repeats the last assistant turn is dropped.
+    Section headings inside fenced code blocks are ignored so read files cannot forge turns.
     Raises ValueError when the file has no recognisable section."""
-    text = text.replace("\r\n", "\n")
-    marks = list(SECTION.finditer(text))
-    if not marks:
+    sections, fence = [], None
+    for line in text.replace("\r\n", "\n").split("\n"):
+        if fence is not None:
+            ch, width = fence
+            if line.rstrip(" \t").startswith(ch * width) and set(line.strip()) == {ch}:
+                fence = None
+            if sections:
+                sections[-1][1].append(line)
+            continue
+        m_sec = SECTION.match(line)
+        if m_sec:
+            sections.append((m_sec.group(1), []))
+            continue
+        m_fence = FENCE_OPEN.match(line)
+        if m_fence and not (m_fence.group(1)[0] == "`" and "`" in m_fence.group(2)):
+            fence = (m_fence.group(1)[0], len(m_fence.group(1)))
+        if sections:
+            sections[-1][1].append(line)
+    if not sections:
         raise ValueError("no '## Prompt', '## Assistant' or '## Tool call' section found")
     turns, final = [], None
-    for i, mark in enumerate(marks):
-        body = text[mark.end():marks[i + 1].start() if i + 1 < len(marks) else len(text)].strip()
-        head = mark.group(1)
+    for head, lines in sections:
+        body = "\n".join(lines).strip()
         if head == "Prompt":
             turns.append({"role": "user", "text": body})
         elif head == "Assistant":

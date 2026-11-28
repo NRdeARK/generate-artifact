@@ -31,6 +31,7 @@
 .se-grade-line { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
 .se-reason { color: var(--fg-muted); }
 @media (max-width: 760px) { .se-msg { max-width: 100%; } }
+@media print { .se-pre { max-height: none; overflow: visible; } }
 </style>
 <div class="se-stack">
 {{head}}

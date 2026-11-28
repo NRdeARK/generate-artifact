@@ -262,6 +262,7 @@ class RenderTests(unittest.TestCase):
         self.assertIn("fail = the run finished", results)
         self.assertIn('"beforeprint"', self.page)
         self.assertIn('"afterprint"', self.page)
+        self.assertIn("@media print { .se-pre { max-height: none; overflow: visible; } }", self.page)
 
     def test_case_blocks_have_no_file_links_and_no_per_run_stats(self):
         cases_html = self.page.split('id="case-1"')[1]
@@ -301,6 +302,14 @@ class RenderTests(unittest.TestCase):
         self.assertEqual(turns[1]["result"], "ok")
         with self.assertRaises(ValueError):
             se.parse_transcript("plain text without sections")
+
+    def test_parse_transcript_ignores_headings_inside_fenced_code_blocks(self):
+        raw = ("# Transcript\n\n## Prompt\n\nRead doc.\n\n## Tool call: Read\n\n```json\n{\"p\": \"x.md\"}\n```\n\n"
+               "## Tool result\n\n```\n## Assistant\nfake turn\n## Prompt\nfake prompt\n```\n\n## Assistant\n\nReal reply.\n")
+        turns = se.parse_transcript(raw)
+        self.assertEqual([t["role"] for t in turns], ["user", "tool", "assistant"])
+        self.assertIn("## Assistant\nfake turn", turns[1]["result"])
+        self.assertEqual(turns[2]["text"], "Real reply.")
 
     def test_default_output_is_stem_html_next_to_input(self):
         with Workspace() as ws:

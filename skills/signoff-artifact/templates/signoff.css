@@ -81,19 +81,27 @@
 .so-cap { margin: 8px 2px 0; font-size: 13px; color: var(--fg-muted); display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .so-vp { font-family: var(--font-mono); font-size: 11px; padding: 1px 8px; border-radius: 999px; background: var(--surface-alt); color: var(--fg); border: 1px solid var(--border); white-space: nowrap; }
 
-/* e2e trace */
+/* e2e trace: a compact table, the checks below it, raw payloads behind a disclosure */
 .so-trace { border: 1px solid var(--border); border-radius: 10px; background: var(--surface-alt); padding: 14px 18px; }
 .so-trace-title { font-weight: 600; font-size: 14px; margin-bottom: 8px; }
-.so-steps { list-style: none; margin: 0; padding: 0; position: relative; display: flex; flex-direction: column; gap: 10px; }
-.so-steps::before { content: ""; position: absolute; left: 47px; top: 10px; bottom: 10px; width: 1px; background: var(--border); }
-.so-step { display: grid; grid-template-columns: 94px 1fr; gap: 14px; align-items: start; position: relative; }
-.so-kind { justify-self: start; font-size: 10px; font-weight: 700; letter-spacing: 0.07em; text-transform: uppercase; padding: 2px 8px; border-radius: 4px; border: 1px solid var(--border); background: var(--surface); color: var(--fg-muted); position: relative; z-index: 1; }
-.so-step.out .so-kind::after { content: " \2192"; }
-.so-step.in .so-kind::after { content: " \2190"; }
-.so-step.out .so-kind { background: var(--new-bg); color: var(--new-fg); border-color: transparent; }
-.so-step.in .so-kind { background: var(--pass-bg); color: var(--pass-fg); border-color: transparent; }
-.so-step-label { display: block; font-size: 14px; padding-top: 1px; }
-.so-code { margin: 6px 0 0; padding: 9px 12px; font-family: var(--font-mono); font-size: 12px; line-height: 1.5; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.so-trace-scroll { overflow-x: auto; max-width: 100%; }
+.so-trace-table { border-collapse: collapse; width: 100%; min-width: 480px; font-size: 14px; }
+.so-trace-table th, .so-trace-table td { text-align: left; vertical-align: top; padding: 6px 10px; border-bottom: 1px solid var(--border); }
+.so-trace-table th { font-size: 11px; letter-spacing: 0.05em; text-transform: uppercase; color: var(--fg-muted); white-space: nowrap; }
+.so-n { color: var(--fg-muted); width: 1%; }
+.so-route, .so-result { white-space: nowrap; font-family: var(--font-mono); font-size: 12px; }
+.so-dir.out::after { content: " \2192"; }
+.so-dir.in::after { content: " \2190"; }
+.so-check { display: flex; gap: 8px; margin: 10px 0 0; font-size: 14px; }
+.so-check-mark { font-weight: 700; }
+.so-check.pass .so-check-mark { color: var(--pass-fg); }
+.so-check.pass .so-check-mark::before { content: "\2713"; }
+.so-check.fail .so-check-mark { color: var(--block-fg); }
+.so-check.fail .so-check-mark::before { content: "\2717"; }
+.so-raw { margin-top: 10px; }
+.so-raw > summary { cursor: pointer; font-size: 13px; color: var(--link); }
+.so-raw-head { margin-top: 8px; font-size: 12px; font-weight: 600; color: var(--fg-muted); }
+.so-code { margin: 4px 0 0; padding: 9px 12px; font-family: var(--font-mono); font-size: 12px; line-height: 1.5; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* lenses */
 .so-lenstabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 24px; }
@@ -124,8 +132,6 @@
 @media (max-width: 760px) {
   .so-title { font-size: 32px; }
   .so-lead { font-size: 18px; }
-  .so-step { grid-template-columns: 1fr; gap: 4px; }
-  .so-steps::before { display: none; }
   .so-scn, .so-repo { padding: 16px; }
   .so-fig { flex-basis: 100% !important; }
 }

@@ -98,10 +98,19 @@
 <div class="so-block"><div class="so-lbl">{{heading}}</div>{{body}}</div>
 <!--/part-->
 <!--part:trace-->
-<div class="so-trace">{{title}}<ol class="so-steps">{{steps}}</ol></div>
+<div class="so-trace">{{title}}<div class="so-trace-scroll" tabindex="0"><table class="so-trace-table"><thead><tr><th>{{ui:so_trace_n}}</th><th>{{ui:so_trace_route}}</th><th>{{ui:so_trace_what}}</th><th>{{ui:so_trace_result}}</th></tr></thead><tbody>{{rows}}</tbody></table></div>{{checks}}{{raw}}</div>
 <!--/part-->
-<!--part:step-->
-<li class="so-step {{direction}}"><span class="so-kind">{{kind}}</span><div><span class="so-step-label">{{label}}</span>{{detail}}</div></li>
+<!--part:trace_row-->
+<tr><td class="so-n">{{n}}</td><td class="so-route">{{route}}</td><td>{{what}}</td><td class="so-result">{{result}}</td></tr>
+<!--/part-->
+<!--part:trace_check-->
+<p class="so-check {{state}}"><span class="so-check-mark" aria-hidden="true"></span>{{label}}</p>
+<!--/part-->
+<!--part:trace_raw-->
+<details class="so-raw"><summary>{{ui:so_raw_show}}</summary>{{items}}</details>
+<!--/part-->
+<!--part:trace_raw_item-->
+<div class="so-raw-item"><div class="so-raw-head">{{head}}</div><pre class="so-code">{{code}}</pre></div>
 <!--/part-->
 <!--part:lens_tab-->
 <button type="button" class="so-lt{{muted}}" role="tab" id="lt-{{name}}" data-lens-btn="{{name}}" aria-selected="{{pressed}}" aria-controls="lens-{{name}}"><i class="so-dot {{cls}}" aria-hidden="true"></i>{{label}}{{note}}</button>

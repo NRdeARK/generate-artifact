@@ -16,7 +16,7 @@ A sign-off page is for finished work, for the person who signs it off. It answer
 | `scenarios[]` | `id` (unique in the use case), `kind`, `title`, `narrative`, and at least one of `screenshots[]`, `diagram`, `trace` |
 | `screenshots[]`, `lenses.*.screenshots[]` | `src`, `caption`, `viewport` (free text such as `Desktop 1280px`, `Mobile 360px`) |
 | `diagram` | `src`, `caption` (an SVG flow diagram made with the `diagram-design` skill, or any allowed image) |
-| `trace` | optional `title`, `steps[]` (at least one) `{kind, label, detail?}`; `detail` is the raw payload (request, command, response, output), shown as code and never translated |
+| `trace` | optional `title`, `steps[]` (at least one) `{kind, label, detail?, from?, to?, result?, pair?, passed?}`. Rendered as a compact table (`#`, `From -> To`, `What` = `label`, `Result`) with `assertion` steps as pass/fail lines under it. `from`, `to` and `result` are short strings such as `Page`, `API`, `202 queued`; without them the cell falls back to the step `kind`. `pair: true` on a `response` / `output` step right after a `request` / `call` / `command` folds it into that row (its `result` fills the Result cell). `passed: false` on an `assertion` shows it as failed (default passed). `detail` is the raw payload (request, command, response, output), kept behind a collapsed "Show raw payloads" disclosure (opened when printing); `from`, `to`, `result` and `detail` are never translated |
 | `lenses` | exactly `correctness`, `quality`, `fit`, `experience`, `responsibility`; each `{status, summary, highlights[], reason?, screenshots[]?}` |
 | `lenses.*.highlights[]` | `title`, `detail`, optional `refs[]` (scenario ids as `UC-id/scenario-id`, for example `UC1/s1`) |
 | `deferred[]` | `item`, `reason`, optional `revisit` (what would bring it back) |
@@ -40,6 +40,7 @@ A sign-off page is for finished work, for the person who signs it off. It answer
 | `na-no-reason` | error | `n/a` needs a non-blank `reason`; the reader sees it as the explanation |
 | `duplicate-id` | error | repeated use-case id, scenario id (within a use case) or repo name |
 | `no-evidence` | error | a scenario has no screenshot, no diagram and no trace steps |
+| `bad-pair` | error | `pair: true` on a step that is not a `response` / `output` right after a `request` / `call` / `command` |
 | `bad-ref` | error | a lens highlight `refs[]` entry is not an existing `UC-id/scenario-id` |
 | `bad-link` | error | not an https URL and not a workspace-confined relative path (`..`, absolute, drive letter, backslash, scheme such as `javascript:`, credentials, port). Never rendered as a link |
 | `bad-media` | error | a screenshot or diagram path that is unsafe (same rules as `bad-link`, https not allowed), has an extension other than `.png .jpg .jpeg .webp .svg`, is not valid content for its extension, or is an SVG that cannot be used (not an SVG, DOCTYPE/ENTITY, no viewBox) |

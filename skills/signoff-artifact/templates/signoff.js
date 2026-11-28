@@ -35,6 +35,16 @@
     var m = /^#lens-(\w+)$/.exec(decodeURIComponent(location.hash));
     if (m) select(m[1], false);
   }
+  // print shows the raw payloads: open every closed disclosure for the print job, then restore it
+  var opened = [];
+  window.addEventListener("beforeprint", function () {
+    document.querySelectorAll("details.so-raw:not([open])").forEach(function (d) { d.open = true; opened.push(d); });
+  });
+  window.addEventListener("afterprint", function () {
+    opened.forEach(function (d) { d.open = false; });
+    opened = [];
+  });
+
   window.addEventListener("hashchange", fromHash);
   document.addEventListener("DOMContentLoaded", function () {
     var first = document.querySelector("[data-lens-btn]");

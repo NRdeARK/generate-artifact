@@ -67,6 +67,7 @@ LENS_STATUS = ("pass", "concern", "n/a")
 SCENARIO_KINDS = ("good", "bad", "edge")
 STEP_KINDS = ("request", "call", "command", "response", "output", "assertion", "note")
 OUTBOUND, INBOUND = ("request", "call", "command"), ("response", "output", "assertion")
+PAIRABLE = ("response", "output")  # may fold into the row of the outbound step just before it (`pair: true`)
 GATE_VERDICTS = ("pass", "block")
 EVAL_MODES = ("new", "update")
 MEDIA_EXT = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".svg": "image/svg+xml"}
@@ -272,7 +273,7 @@ class Checker:
         self.add("warning", code, where, message)
 
     def get(self, parent, key, kind, where, required=True):
-        label = {str: "a string", dict: "an object", list: "a list"}[kind]
+        label = {str: "a string", dict: "an object", list: "a list", bool: "true or false"}[kind]
         value = parent.get(key)
         if value is None:
             if required:
@@ -385,6 +386,13 @@ def check_trace(c, trace, where):
         c.enum(step, "kind", STEP_KINDS, swhere)
         c.get(step, "label", str, swhere)
         c.get(step, "detail", str, swhere, required=False)
+        for key in ("from", "to", "result"):
+            c.get(step, key, str, swhere, required=False)
+        c.get(step, "passed", bool, swhere, required=False)
+        if step.get("pair") is not None and c.get(step, "pair", bool, swhere, required=False):
+            before = dict(steps).get(j - 1, {}).get("kind")
+            if step.get("kind") not in PAIRABLE or before not in OUTBOUND:
+                c.error("bad-pair", f"{swhere}.pair", f"only a response or output step right after a request, call or command can pair with it, found '{step.get('kind')}' after '{before}'.")
     return len(steps)
 
 
@@ -714,13 +722,41 @@ class Signoff(_Renderer):
 
     # --- use cases
     def trace(self, trace, key, base):
-        rows = []
+        """A compact table (#, From -> To, What, Result), the checks as pass/fail lines, and the raw payloads behind a disclosure.
+        A step with `pair: true` folds into the row above it; a step with no from/to falls back to its kind."""
+        rows, checks = [], []
         for m, step in enumerate(trace["steps"]):
-            direction = "out" if step["kind"] in OUTBOUND else "in" if step["kind"] in INBOUND else "note"
-            detail = f'<pre class="so-code">{self.plain(step["detail"])}</pre>' if step.get("detail") else ""
-            rows.append(self.part("step", direction=direction, kind=self.ui("so_step_" + step["kind"]), label=self.tx(key, f"{base}.steps.{m}.label"), detail=detail))
+            if step["kind"] == "assertion":
+                checks.append(step)
+            elif step.get("pair") and rows:
+                rows[-1].append((m, step))
+            else:
+                rows.append([(m, step)])
+        body, raw = [], []
+        for n, group in enumerate(rows, 1):
+            (m, step), paired = group[0], group[1:]
+            result = next((s["result"] for _, s in reversed(group) if s.get("result")), "")
+            body.append(self.part("trace_row", n=n, route=self.trace_route(step), what=self.tx(key, f"{base}.steps.{m}.label"), result=self.plain(result)))
+            for m, step in group:
+                raw.append(self.trace_raw_item(step, key, f"{base}.steps.{m}.label", n))
+        lines = "".join(self.part("trace_check", state="pass" if s.get("passed", True) else "fail", label=self.tx(key, f"{base}.steps.{m}.label"))
+                        for m, s in enumerate(trace["steps"]) if s["kind"] == "assertion")
+        raw += [self.trace_raw_item(s, key, f"{base}.steps.{m}.label", None) for m, s in enumerate(trace["steps"]) if s["kind"] == "assertion" and s.get("detail")]
+        raw = "".join(item for item in raw if item)
         title = f'<div class="so-trace-title">{self.tx(key, f"{base}.title")}</div>' if trace.get("title") else ""
-        return self.part("trace", title=title, steps="".join(rows))
+        return self.part("trace", title=title, rows="".join(body), checks=lines, raw=self.part("trace_raw", items=raw) if raw else "")
+
+    def trace_route(self, step):
+        if step.get("from") or step.get("to"):
+            return f'{self.plain(step.get("from", ""))} &rarr; {self.plain(step.get("to", ""))}'
+        direction = "out" if step["kind"] in OUTBOUND else "in" if step["kind"] in INBOUND else "note"
+        return f'<span class="so-dir {direction}">{self.ui("so_step_" + step["kind"])}</span>'
+
+    def trace_raw_item(self, step, key, label_path, n):
+        if not step.get("detail"):
+            return ""
+        number = f"#{n} " if n else ""
+        return self.part("trace_raw_item", head=f'{number}{self.ui("so_step_" + step["kind"])}: {self.tx(key, label_path)}', code=self.plain(step["detail"]))
 
     def scenario(self, uc, j, scenario):
         key, base = f"uc.{uc['id']}", f"scenarios.{j}"

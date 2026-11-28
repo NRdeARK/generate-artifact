@@ -27,14 +27,6 @@
   <p class="so-intro">{{ui:so_usecases_note}}</p>
   {{use_cases}}
 </section>
-<!--tab:lenses-->
-<section class="so-section">
-  <span class="so-lbl">{{ui:so_lenses_label}}</span>
-  <h2 class="so-h2">{{ui:so_lenses}}</h2>
-  <p class="so-intro">{{ui:so_lenses_note}}</p>
-  <div class="so-lenstabs" role="tablist" aria-label="{{lens_label}}">{{lens_tabs}}</div>
-  {{lens_panels}}
-</section>
 
 <!--part:pill-->
 <span class="so-pill {{cls}}{{size}}">{{label}}</span>
@@ -111,20 +103,4 @@
 <!--/part-->
 <!--part:trace_raw_item-->
 <div class="so-raw-item"><div class="so-raw-head">{{head}}</div><pre class="so-code">{{code}}</pre></div>
-<!--/part-->
-<!--part:lens_tab-->
-<button type="button" class="so-lt{{muted}}" role="tab" id="lt-{{name}}" data-lens-btn="{{name}}" aria-selected="{{pressed}}" aria-controls="lens-{{name}}"><i class="so-dot {{cls}}" aria-hidden="true"></i>{{label}}{{note}}</button>
-<!--/part-->
-<!--part:lens_panel-->
-<div class="so-lens{{active}}" role="tabpanel" id="lens-{{name}}" aria-labelledby="lt-{{name}}">
-  <div class="so-lens-head">
-    <p class="so-question">{{question}}</p>
-    <div class="so-lens-title"><h3>{{lens}}</h3>{{pill}}</div>
-    <p class="so-assess"><span class="so-lbl">{{ui:so_assessment}}</span>{{summary}}</p>
-  </div>
-  {{body}}
-</div>
-<!--/part-->
-<!--part:highlight-->
-<article class="card so-hl"><h4>{{title}}</h4><p>{{detail}}</p>{{refs}}</article>
 <!--/part-->

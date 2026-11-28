@@ -1,6 +1,6 @@
 ---
 name: signoff-artifact
-description: Validate and render a dev-flow sign-off (`signoff.json`, schema `signoff/1`) into one self-contained EN/TH HTML page with three tabs - Overview (what changed in each repo, in plain words, plus deferred items), Use cases & E2E walkthroughs (every scenario with screenshots, flow diagrams and request/response traces) and the five review lenses as sub-tabs. For finished work only. Use only when asked for a sign-off page/artifact, or when the dev-flow Sign-off stage needs `signoff.json` checked or rendered, or on /signoff-artifact. Not for solution or intent pages (use solution-artifact).
+description: Validate and render a dev-flow sign-off (`signoff.json`, schema `signoff/1`) into one self-contained EN/TH HTML page with two tabs - Overview (what changed in each repo in plain words, unit-test line, deferred items/concerns, optional skill-eval) and Use cases & E2E walkthroughs (every scenario with screenshots, flow diagrams and compact traces). For finished work only. Use only when asked for a sign-off page/artifact, or when the dev-flow Sign-off stage needs `signoff.json` checked or rendered, or on /signoff-artifact. Not for solution or intent pages (use solution-artifact).
 ---
 
 # signoff-artifact
@@ -32,11 +32,11 @@ python skills/signoff-artifact/scripts/signoff_sync.py i18n-diff <signoff.json>
    - **Diagrams: always use the `diagram-design` skill** (`diagram-design:diagram-design` in Claude Code) for every flow, sequence or architecture diagram. Never hand-draw or hand-write placeholder SVGs. Export a self-contained SVG (viewBox, no scripts, no external references; the same rule as `skills/solution-artifact/SKILL.md`), use the Anthropic warm palette (paper `#FAF9F5`), keep text at 11px or more, and label every arrow. Check it with `validate`: a diagram that needs sanitizing is a warning to fix, not to ship.
 4. `validate --strict`. Fix every error. Read every warning; ship a warning only on purpose, and log why.
 5. Thai (optional): run `i18n-diff`, write the Thai into `<stem>.th.json` as `{key: {source_hash, text}}`, run `validate` again. English-only gives one `th-missing` warning.
-6. `render`, then open the HTML and look at it (all three tabs, all five lenses, both languages).
+6. `render`, then open the HTML and look at it (both tabs, both languages).
 
 ## Files
 
 - `signoff.md`: schema and rules.
-- `templates/`: `_page.html` (shell with the tab bar and the image viewer), `signoff.html` (tab content and parts), `signoff.css`, `signoff.js` (lens sub-tabs).
+- `templates/`: `_page.html` (shell with the tab bar and the image viewer), `signoff.html` (tab content and parts), `signoff.css`, `signoff.js` (print disclosure expansion).
 - `examples/sample-signoff/`: a valid fixture with Thai and real media (`signoff.json`, `signoff.th.json`, `media/`).
 - UI strings are the `so_*` keys in `shared/i18n/{en,th}.json`.

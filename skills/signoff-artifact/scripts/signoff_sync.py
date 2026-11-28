@@ -2,7 +2,7 @@
 """signoff_sync: validate and render a `signoff/1` sign-off file (signoff.json) for the dev-flow Sign-off stage.
 
 Stdlib only. Never touches the network. Thai copy is optional and lives in a sibling <stem>.th.json.
-A sign-off page is for finished work: it has three tabs (Overview, Use cases & E2E, Five lenses). Unfinished checks
+A sign-off page is for finished work: it has two tabs (Overview, Use cases & E2E). Unfinished checks
 block sign-off before this tool runs, so `inconclusive` is rejected rather than rendered.
 
     signoff_sync.py validate  <signoff.json> [--strict]
@@ -62,8 +62,6 @@ log = logging.getLogger("signoff_sync")
 
 SCHEMA = "signoff/1"
 VERDICTS = ("ready", "changes-needed", "blocked")
-LENSES = ("correctness", "quality", "fit", "experience", "responsibility")
-LENS_STATUS = ("pass", "concern", "n/a")
 SCENARIO_KINDS = ("good", "bad", "edge")
 STEP_KINDS = ("request", "call", "command", "response", "output", "assertion", "note")
 OUTBOUND, INBOUND = ("request", "call", "command"), ("response", "output", "assertion")
@@ -73,6 +71,7 @@ EVAL_MODES = ("new", "update")
 MEDIA_EXT = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".svg": "image/svg+xml"}
 MAX_MEDIA_BYTES = 3_000_000
 REMOVED_SECTIONS = {  # section -> why it has no place in a sign-off page
+    "lenses": "lenses are a review checklist (see dev-flow stages/signoff.md), not a sign-off page tab; put any remaining concern in 'deferred'",
     "review_rounds": "review rounds are process noise; they belong in REVIEW-n.md / work state",
     "inconclusive_checks": "a check that could not run blocks sign-off before this page exists",
     "open_items": "open items block sign-off; list only intentional follow-ups under 'deferred'",
@@ -84,7 +83,7 @@ REMOVED_FIELDS = {  # (object, field) -> why
     ("use_cases", "review_verdict"): "a use case is shown through its scenarios, not a verdict",
     ("repos", "commits"): "commit tables are noise; explain what changed in work.repos[].summary",
     ("work", "scope_links"): "scope/tracking links are not shown; the page itself is the sign-off record",
-    ("summary", "highlight"): "the callout box is not shown; put the point in 'outcome' or a lens highlight",
+    ("summary", "highlight"): "the callout box is not shown; put the point in 'outcome'",
 }
 
 
@@ -416,8 +415,7 @@ def check_scenario(c, scenario, where):
 
 
 def check_use_cases(c, data):
-    """Returns the set of 'UC/scenario' ids, for lens references."""
-    seen, refs = set(), set()
+    seen = set()
     for i, uc in c.objects(data, "use_cases", "$"):
         where = f"use_cases[{i}]"
         uc_id = c.get(uc, "id", str, where)
@@ -437,46 +435,7 @@ def check_use_cases(c, data):
             if sid in sids:
                 c.error("duplicate-id", f"{swhere}.id", f"scenario id '{sid}' appears more than once in {uc_id}.")
             sids.add(sid)
-            refs.add(f"{uc_id}/{sid}")
             check_scenario(c, scenario, swhere)
-    return refs
-
-
-def check_lenses(c, data, refs):
-    """Duplicate keys cannot survive json.loads, so read_signoff flags them separately (see duplicate_lens_keys)."""
-    lenses = c.get(data, "lenses", dict, "$")
-    if lenses is None:
-        return
-    for name in LENSES:
-        if name not in lenses:
-            c.error("missing-lens", f"lenses.{name}", "all 5 lenses are required. Add it with a status and a summary.")
-    for name in lenses:
-        if name not in LENSES:
-            c.error("unknown-lens", f"lenses.{name}", f"'{name}' is not one of {', '.join(LENSES)}.")
-    for name in LENSES:
-        if name not in lenses:
-            continue
-        lens, where = lenses[name], f"lenses.{name}"
-        if not isinstance(lens, dict):
-            c.error("bad-shape", where, "must be an object {status, summary, highlights}.")
-            continue
-        status = c.enum(lens, "status", LENS_STATUS, where)
-        c.get(lens, "summary", str, where)
-        c.get(lens, "reason", str, where, required=False)
-        if status == "n/a" and not str(lens.get("reason") or "").strip():
-            c.error("na-no-reason", where, "'n/a' needs a non-blank 'reason' (it is shown to the reader as the explanation).")
-        highlights = c.objects(lens, "highlights", where, required=status != "n/a")
-        if status not in (None, "n/a") and not highlights:
-            c.error("missing-field", f"{where}.highlights", "a lens that applies needs at least one evidence highlight.")
-        for j, item in highlights:
-            hwhere = f"{where}.highlights[{j}]"
-            c.get(item, "title", str, hwhere)
-            c.get(item, "detail", str, hwhere)
-            for k, ref in enumerate(c.get(item, "refs", list, hwhere, required=False) or []):
-                if ref not in refs:
-                    c.error("bad-ref", f"{hwhere}.refs[{k}]", f"{ref!r:.60} is not a scenario. Use 'UC-id/scenario-id', for example 'UC1/s1'.")
-        for k, shot in c.objects(lens, "screenshots", where, required=False):
-            c.media(shot, f"{where}.screenshots[{k}]", viewport=True)
 
 
 def check_deferred(c, data):
@@ -507,22 +466,6 @@ def check_skill_eval(c, data):
                "so fallback_note must say why (plugin unavailable or explicit override).")
 
 
-def duplicate_lens_keys(text):
-    """Names that appear twice inside the `lenses` object. json.loads keeps only the last, so detect them while parsing."""
-    found = []
-
-    def hook(pairs):
-        names = [k for k, _ in pairs]
-        found.extend(sorted({n for n in names if n in LENSES and names.count(n) > 1}))
-        return dict(pairs)
-
-    try:
-        json.loads(text, object_pairs_hook=hook)
-    except ValueError:
-        pass
-    return found
-
-
 def read_signoff(path):
     """(data, raw_text) for signoff.json. A missing file, bad JSON or a non-object raise DataError (exit 2)."""
     path = Path(path)
@@ -546,10 +489,7 @@ def validate_data(data, root, raw_text=""):
         for key in ("goal", "outcome"):
             c.get(summary, key, str, "summary")
         c.removed(summary, "summary", "summary")
-    refs = check_use_cases(c, data)
-    check_lenses(c, data, refs)
-    for name in duplicate_lens_keys(raw_text):
-        c.error("duplicate-lens", f"lenses.{name}", "lens appears more than once. Keep one entry.")
+    check_use_cases(c, data)
     check_deferred(c, data)
     check_skill_eval(c, data)
     return c.findings
@@ -595,15 +535,6 @@ def build_entries(data):
             fields[f"{base}.trace.title"] = trace.get("title")
             fields.update({f"{base}.trace.steps.{m}.label": s.get("label") for m, s in enumerate(objects(trace.get("steps")))})
         entries[f"uc.{uc.get('id')}"] = collect(**fields)
-    lenses = data.get("lenses") if isinstance(data.get("lenses"), dict) else {}
-    fields = {}
-    for name in LENSES:
-        lens = lenses.get(name) if isinstance(lenses.get(name), dict) else {}
-        fields.update({f"{name}.summary": lens.get("summary"), f"{name}.reason": lens.get("reason")})
-        for j, item in enumerate(objects(lens.get("highlights"))):
-            fields.update({f"{name}.highlights.{j}.title": item.get("title"), f"{name}.highlights.{j}.detail": item.get("detail")})
-        fields.update(media_captions(lens.get("screenshots"), f"{name}.screenshots"))
-    entries["lenses"] = collect(**fields)
     entries["deferred"] = collect(**{f"{i}.{k}": item.get(k) for i, item in enumerate(objects(data.get("deferred"))) for k in ("item", "reason", "revisit")})
     skill = data.get("skill_eval") if isinstance(data.get("skill_eval"), dict) else {}
     entries["skill_eval"] = collect(fallback_note=skill.get("fallback_note"))
@@ -629,8 +560,8 @@ def th_findings(data, path):
 
 # --------------------------------------------------------------------------- rendering
 
-PILL_CLASS = {"pass": "pass", "ready": "pass", "concern": "concern", "changes-needed": "concern", "block": "block", "blocked": "block", "n/a": "na"}
-PILL_LABEL = {"pass": "so_st_pass", "concern": "so_st_concern", "block": "so_st_block", "n/a": "so_st_na",
+PILL_CLASS = {"pass": "pass", "ready": "pass", "changes-needed": "concern", "block": "block", "blocked": "block"}
+PILL_LABEL = {"pass": "so_st_pass", "block": "so_st_block",
               "ready": "so_v_ready", "changes-needed": "so_v_changes_needed", "blocked": "so_v_blocked"}
 
 
@@ -783,47 +714,9 @@ class Signoff(_Renderer):
                                   kinds=kinds, scenarios="".join(self.scenario(uc, j, s) for j, s in enumerate(uc["scenarios"]))))
         return self.part("uc_layout", side=side, ucs="".join(body))
 
-    # --- lenses
-    def unit_lines(self):
-        lines = []
-        for repo in self.data["work"]["repos"]:
-            tests = repo.get("unit_tests")
-            if tests:
-                ok = tests["passed"] == tests["total"]
-                lines.append(f'<li><code>{self.plain(repo["name"])}</code> {self.ui_fmt("so_unit_all" if ok else "so_unit_some", passed=tests["passed"], total=tests["total"])}</li>')
-        return f'<div class="so-lbl">{self.ui("so_unit_by_repo")}</div><ul class="so-units">{"".join(lines)}</ul>' if lines else ""
-
-    def lens_panel(self, name, active):
-        lens = self.data["lenses"][name]
-        status = lens["status"]
-        if status == "n/a":
-            body = f'<div class="so-na-note"><strong>{self.ui("so_na_reason")}:</strong> {self.tx("lenses", f"{name}.reason")}</div>'
-        else:
-            cards = []
-            for j, item in enumerate(lens["highlights"]):
-                refs = "".join(f'<a class="so-ref" href="#{core.esc("scn-" + ref.replace("/", "-"), quote=True)}">{self.plain(ref)}</a>' for ref in item.get("refs", []))
-                refs = f'<p class="so-seen">{self.ui("so_seen_in")} {refs}</p>' if refs else ""
-                cards.append(self.part("highlight", title=self.tx("lenses", f"{name}.highlights.{j}.title"), detail=self.tx("lenses", f"{name}.highlights.{j}.detail"), refs=refs))
-            body = f'<div class="so-cards">{"".join(cards)}</div>'
-            if lens.get("screenshots"):
-                body += self.shots(lens["screenshots"], "lenses", f"{name}.screenshots")
-            if name == "quality":
-                body += self.unit_lines()
-        return self.part("lens_panel", name=name, active=" active" if active else "", question=self.ui("so_q_" + name), lens=self.ui("so_lens_" + name),
-                         pill=self.pill(status), summary=self.tx("lenses", f"{name}.summary"), body=body)
-
-    def lens_tabs(self):
-        out = []
-        for i, name in enumerate(LENSES):
-            status = self.data["lenses"][name]["status"]
-            muted = " muted" if status == "n/a" else ""
-            out.append(self.part("lens_tab", name=name, pressed="true" if i == 0 else "false", muted=muted, label=self.ui("so_lens_" + name), cls=PILL_CLASS[status],
-                                 note=f' <span class="so-tab-na">{self.ui("so_st_na")}</span>' if status == "n/a" else ""))
-        return "".join(out)
-
     # --- page
     def nav(self):
-        tabs = [("overview", "1", "so_tab_overview"), ("usecases", "2", "so_tab_usecases"), ("lenses", "3", "so_tab_lenses")]
+        tabs = [("overview", "1", "so_tab_overview"), ("usecases", "2", "so_tab_usecases")]
         return "".join(self.part("nav_link", tab=tab, num=num, label=self.ui(key)) for tab, num, key in tabs)
 
     def page(self):
@@ -834,9 +727,7 @@ class Signoff(_Renderer):
                 content.split("<!--tab:usecases-->")[0], title=self.tx("work", "title"), verdict=self.pill(work["verdict"], big=True), branch=self.plain(work["branch"]),
                 generated_at=self.plain(data["generated_at"]), goal=self.tx("summary", "goal"), outcome=self.tx("summary", "outcome"),
                 repos=self.repo_cards(), deferred=self.deferred(), skill_eval=self.skill_eval()),
-            "usecases": self.fill(content.split("<!--tab:usecases-->")[1].split("<!--tab:lenses-->")[0], use_cases=self.use_cases()),
-            "lenses": self.fill(content.split("<!--tab:lenses-->")[1], lens_label=core.esc(self.ui_plain("so_lenses"), quote=True), lens_tabs=self.lens_tabs(),
-                                lens_panels="".join(self.lens_panel(name, i == 0) for i, name in enumerate(LENSES))),
+            "usecases": self.fill(content.split("<!--tab:usecases-->")[1], use_cases=self.use_cases()),
         }
         tabs = "".join(self.part("tab_section", tab=tab, active=" active" if tab == "overview" else "", content=html) for tab, html in sections.items())
         labels = {f"label_{k}": core.esc(self.ui_plain(f"viewer.{k}"), quote=True) for k in ("zoom_in", "zoom_out", "fit", "close", "sync_zoom", "sync_pan", "layout", "layout_side", "layout_stack")}

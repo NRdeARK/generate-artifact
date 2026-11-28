@@ -148,54 +148,6 @@
       ]
     }
   ],
-  "lenses": {
-    "correctness": {
-      "status": "pass",
-      "summary": "Scanned, text and mixed PDFs all give the right summary in the right page order, and bad inputs are refused cleanly on both the web page and the agent tool.",
-      "highlights": [
-        {"title": "Happy path verified end to end", "detail": "A three-page scan went from upload to summary with every page read and in order.", "refs": ["UC1/s1", "UC2/s1"]},
-        {"title": "Bad input is refused, not half-processed", "detail": "A locked file and an oversized file both returned a typed error, with no job queued and nothing stored.", "refs": ["UC1/s2", "UC2/s2"]},
-        {"title": "Unusual files behave", "detail": "A mixed text-and-scan PDF kept its page order, and a Thai-and-English scan was read in both languages.", "refs": ["UC1/s3", "UC2/s3"]}
-      ]
-    },
-    "quality": {
-      "status": "pass",
-      "summary": "The web page, command line and agent tool share one pipeline, so a fix in one place fixes all three. Errors are typed rather than free text.",
-      "highlights": [
-        {"title": "One pipeline, three front doors", "detail": "OCR and summarizing live in a single module that the API, the command line and the MCP server all call."},
-        {"title": "Failure modes are named", "detail": "Unreadable, password-protected and oversized files each map to their own error code that callers can act on."}
-      ]
-    },
-    "fit": {
-      "status": "pass",
-      "summary": "The work matches the goal in the scope report: scanned PDFs are supported and the basic text format is unchanged.",
-      "highlights": [
-        {"title": "Text PDFs unchanged", "detail": "Text-only files are read without OCR and return exactly the same fields as before."},
-        {"title": "No setting to learn", "detail": "Scanned pages are detected automatically, as decided in the scope report."}
-      ]
-    },
-    "experience": {
-      "status": "pass",
-      "summary": "The result page reads clearly on a desktop and on a phone, and every message is available in English and Thai.",
-      "highlights": [
-        {"title": "Responsive layout", "detail": "At 360 px wide the summary and the page list stack in one column with no sideways scrolling.", "refs": ["UC1/s1"]},
-        {"title": "Plain error messages", "detail": "The locked-file message says what happened and what to do next, in both languages.", "refs": ["UC1/s2"]}
-      ],
-      "screenshots": [
-        {"src": "media/shot-s1-desktop.webp", "caption": "Result page on a desktop", "viewport": "Desktop 1280px"},
-        {"src": "media/shot-s1-mobile.webp", "caption": "Result page on a phone", "viewport": "Mobile 360px"}
-      ]
-    },
-    "responsibility": {
-      "status": "pass",
-      "summary": "Uploads are handled locally with no outside calls, nothing sensitive is kept after a refusal, and the change can be switched off without a data migration.",
-      "highlights": [
-        {"title": "Nothing leaves the machine", "detail": "OCR runs locally; no page text is sent to an outside service.", "refs": ["UC1/s1"]},
-        {"title": "Refused uploads leave no trace", "detail": "A locked or oversized file is rejected before it is stored.", "refs": ["UC1/s2", "UC2/s2"]},
-        {"title": "Easy to roll back", "detail": "OCR sits behind one switch; turning it off restores the old text-only behaviour with no data to migrate."}
-      ]
-    }
-  },
   "deferred": [
     {
       "item": "Handwriting recognition",

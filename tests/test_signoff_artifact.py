@@ -69,51 +69,8 @@ class ValidateTests(TmpCase):
         code, _ = run("validate", str(FIXTURE), "--strict")
         self.assertEqual(code, 0)
 
-    def test_missing_lens(self):
-        data = load()
-        del data["lenses"]["fit"]
-        self.assertIn("missing-lens", codes(data, "error"))
-
-    def test_duplicate_lens_key_in_raw_json(self):
-        raw = FIXTURE.read_text(encoding="utf-8").replace('"fit": {', '"fit": {"status": "pass", "summary": "x", "highlights": []}, "fit": {', 1)
-        path = self.tmp / "signoff.json"
-        path.write_text(raw, encoding="utf-8")
-        code, out = run("validate", str(path))
-        self.assertEqual(code, 1)
-        self.assertIn("duplicate-lens", out)
-
-    def test_null_lens_is_an_error_not_a_crash(self):
-        data = load()
-        data["lenses"]["fit"] = None
-        self.assertIn("bad-shape", codes(data, "error"))
-        code, _ = run("render", str(self.write(data)))
-        self.assertEqual(code, 1)
-
-    def test_unknown_lens_and_blank_summary(self):
-        data = load()
-        data["lenses"]["style"] = {"status": "pass", "summary": "x", "highlights": []}
-        data["lenses"]["quality"]["summary"] = "  "
-        found = codes(data, "error")
-        self.assertIn("unknown-lens", found)
-        self.assertIn("bad-shape", found)
-
-    def test_na_needs_a_reason_on_every_lens_and_shows_it(self):
-        data = load()
-        data["lenses"]["experience"] = {"status": "n/a", "summary": "No screens in this work."}
-        self.assertIn("na-no-reason", codes(data, "error"))
-        data["lenses"]["experience"]["reason"] = "This work has no user interface."
-        self.assertNotIn("na-no-reason", codes(data))
-        data["lenses"]["fit"] = {"status": "n/a", "summary": "None."}
-        self.assertIn("na-no-reason", codes(data, "error"))
-
-    def test_a_lens_that_applies_needs_a_highlight(self):
-        data = load()
-        data["lenses"]["fit"]["highlights"] = []
-        self.assertIn("missing-field", codes(data, "error"))
-
     def test_invalid_statuses(self):
         for mutate in (lambda d: d["work"].update(verdict="done"),
-                       lambda d: d["lenses"]["fit"].update(status="ok"),
                        lambda d: d["use_cases"][0]["scenarios"][0].update(kind="happy"),
                        lambda d: d["use_cases"][0]["scenarios"][0]["trace"]["steps"][0].update(kind="shout")):
             data = load()
@@ -122,7 +79,6 @@ class ValidateTests(TmpCase):
 
     def test_inconclusive_is_rejected_everywhere(self):
         for mutate in (lambda d: d["work"].update(verdict="inconclusive"),
-                       lambda d: d["lenses"]["fit"].update(status="inconclusive"),
                        lambda d: d["skill_eval"].update(gate_verdict="inconclusive")):
             data = load()
             mutate(data)
@@ -131,8 +87,8 @@ class ValidateTests(TmpCase):
             self.assertEqual(code, 1)
             self.assertFalse((self.tmp / "signoff.html").exists())
 
-    def test_review_rounds_and_inconclusive_sections_are_not_part_of_a_signoff(self):
-        for section, value in (("review_rounds", []), ("inconclusive_checks", []), ("open_items", []), ("out_of_scope", ["x"])):
+    def test_removed_sections_including_lenses_are_rejected(self):
+        for section, value in (("lenses", {}), ("review_rounds", []), ("inconclusive_checks", []), ("open_items", []), ("out_of_scope", ["x"])):
             data = load()
             data[section] = value
             self.assertIn("removed-section", codes(data, "error"), section)
@@ -185,11 +141,6 @@ class ValidateTests(TmpCase):
         data["work"]["verdict"] = "changes-needed"
         self.assertNotIn("ready-with-failing-tests", codes(data))
 
-    def test_lens_refs_must_name_a_scenario(self):
-        data = load()
-        data["lenses"]["correctness"]["highlights"][0]["refs"] = ["UC9/s1"]
-        self.assertIn("bad-ref", codes(data, "error"))
-
     def test_unsafe_links_are_errors_and_never_anchored(self):
         for bad in ("../secret.md", "javascript:alert(1)", "http://example.com/x", "/etc/passwd", "C:/x", "https://user@example.com/x", "https://example.com:8080/x"):
             data = load()
@@ -231,7 +182,6 @@ class ValidateTests(TmpCase):
     def test_wrong_shapes_do_not_crash(self):
         data = load()
         data["use_cases"] = "oops"
-        data["lenses"] = []
         data["work"]["repos"] = [1]
         data["deferred"] = {}
         code, _ = run("validate", str(self.write(data)))
@@ -367,10 +317,9 @@ class MediaTests(TmpCase):
 
     def test_explicit_null_on_an_optional_list_is_an_error_not_a_crash(self):
         data = load()
-        data["lenses"]["correctness"]["highlights"][0]["refs"] = None
         data["work"]["repos"][0]["highlights"] = None
         found = self.tmp_codes(data, "error")
-        self.assertEqual(found.count("bad-shape"), 2)
+        self.assertEqual(found.count("bad-shape"), 1)
         self.assertEqual(run("render", str(self.write(data)))[0], 1)
 
     def test_unusable_svg_is_an_error(self):
@@ -401,28 +350,15 @@ class RenderTests(TmpCase):
     def test_bad_theme_exits_2(self):
         self.assertEqual(run("render", str(self.write(load())), "--theme", "nope")[0], 2)
 
-    def test_three_tabs_and_five_lens_subtabs(self):
+    def test_two_tabs_and_no_lenses_tab(self):
         page = self.render(load())
-        for tab in ("overview", "usecases", "lenses"):
+        for tab in ("overview", "usecases"):
             self.assertIn(f'id="view-{tab}"', page)
             self.assertIn(f'href="#{tab}"', page)
-        self.assertEqual(len(re.findall(r'<section class="tab-section', page)), 3)
-        self.assertEqual(len(re.findall(r'role="tab"', page)), 5)
-        self.assertEqual(len(re.findall(r'role="tabpanel"', page)), 5)
-        for name in so.LENSES:
-            self.assertIn(f'data-lens-btn="{name}"', page)
-            self.assertIn(f'id="lens-{name}"', page)
+        self.assertEqual(len(re.findall(r'<section class="tab-section', page)), 2)
+        for gone in ('id="view-lenses"', 'href="#lenses"', 'data-lens-btn', 'so-lenstabs', 'role="tab"'):
+            self.assertNotIn(gone, page)
         self.assertIn("data-set-lang", page)
-
-    def test_n_a_experience_lens_is_muted_with_its_reason_never_hidden(self):
-        data = load()
-        data["lenses"]["experience"] = {"status": "n/a", "summary": "Nothing to look at.", "reason": "This work has no user interface."}
-        page = self.render(data)
-        self.assertIn('class="so-lt muted"', page)
-        self.assertIn('data-lens-btn="experience"', page)
-        panel = page.split('id="lens-experience"')[1].split('role="tabpanel"')[0]
-        self.assertIn("This work has no user interface.", panel)
-        self.assertIn("so-pill na", panel)
 
     def test_overview_explains_each_repo_in_words_with_a_quiet_unit_test_line(self):
         page = self.render(load())
@@ -459,7 +395,7 @@ class RenderTests(TmpCase):
 
     def test_use_cases_show_every_scenario_with_its_evidence(self):
         page = self.render(load())
-        cases = page.split('id="view-usecases"')[1].split('id="view-lenses"')[0]
+        cases = page.split('id="view-usecases"')[1]
         self.assertIn('class="side"', cases)
         for uc in ("uc-UC1", "uc-UC2"):
             self.assertIn(f'id="{uc}"', cases)
@@ -582,19 +518,6 @@ class RenderTests(TmpCase):
         paths = {path for key, text in entries.items() if key.startswith("uc.") for path in text}
         self.assertFalse(any(path.endswith((".from", ".to", ".result")) for path in paths))
 
-    def test_quality_lens_has_a_quiet_unit_test_line_per_repo_and_experience_has_screenshots(self):
-        page = self.render(load())
-        quality = page.split('id="lens-quality"')[1].split('role="tabpanel"')[0]
-        self.assertIn("Unit tests by repo", quality)
-        self.assertIn("35/35", quality)
-        experience = page.split('id="lens-experience"')[1].split('role="tabpanel"')[0]
-        self.assertIn("Mobile 360px", experience)
-
-    def test_lens_evidence_links_to_scenarios(self):
-        page = self.render(load())
-        self.assertIn('href="#scn-UC1-s1"', page)
-        self.assertIn('id="scn-UC1-s1"', page)
-
     def test_skill_eval_card_is_optional(self):
         self.assertIn('id="so-skill-eval"', self.render(load()))
         data = load()
@@ -619,9 +542,6 @@ class RenderTests(TmpCase):
         data["work"]["repos"][0]["summary"] = evil
         data["work"]["repos"][0]["highlights"][0] = evil
         data["use_cases"][0]["id"] = evil
-        for lens in data["lenses"].values():  # the id changed, so references to it would no longer resolve
-            for item in lens["highlights"]:
-                item.pop("refs", None)
         data["use_cases"][0]["title"] = evil
         scenario["narrative"] = evil
         scenario["screenshots"][0]["caption"] = evil
@@ -630,7 +550,6 @@ class RenderTests(TmpCase):
         scenario["trace"]["steps"][0]["detail"] = evil
         scenario["trace"]["steps"][0]["label"] = evil
         data["deferred"][0]["item"] = evil
-        data["lenses"]["fit"]["highlights"][0]["detail"] = evil
         data["skill_eval"]["arms"] = [evil, {"k": evil}]
         page = self.render(data)
         self.assertNotIn("<script>alert(1)", page)
@@ -650,7 +569,7 @@ class RenderTests(TmpCase):
         self.assertEqual(page.count("<details"), page.count('<details class="so-raw">'))  # the only collapsed thing is the raw payloads...
         self.assertIn('"beforeprint"', page)  # ...and print opens them
         self.assertIn("details.so-raw", page)
-        self.assertRegex(page, r"@media print \{[^@]*\.so-lens:not\(\.active\) \{ display: flex; \}")
+        self.assertRegex(page, r"@media print \{[^@]*\.so-page \.tab-section:not\(\.active\) \{ display: flex; \}")
 
 
 class I18nTests(TmpCase):
@@ -713,9 +632,6 @@ class I18nTests(TmpCase):
             self.assertIn(f"so_kind_{kind}", en)
         for kind in so.STEP_KINDS:
             self.assertIn(f"so_step_{kind}", en)
-        for lens in so.LENSES:
-            self.assertIn(f"so_lens_{lens}", en)
-            self.assertIn(f"so_q_{lens}", en)
 
 
 class SharedMissingTests(TmpCase):

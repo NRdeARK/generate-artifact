@@ -563,7 +563,7 @@ class RenderTests(TmpCase):
         data = load()
         data["use_cases"][0]["scenarios"][0]["trace"]["steps"][5]["passed"] = False
         self.assertIn('class="so-check fail"', self.render(data))
-        for key, value in (("from", 3), ("result", ""), ("passed", "yes"), ("pair", "yes")):
+        for key, value in (("from", 3), ("result", ""), ("passed", "yes"), ("pair", "yes"), ("pair", None)):
             data = load()
             data["use_cases"][0]["scenarios"][0]["trace"]["steps"][1][key] = value
             self.assertIn("bad-shape", self.tmp_codes(data, "error"), key)

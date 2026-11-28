@@ -389,7 +389,7 @@ def check_trace(c, trace, where):
         for key in ("from", "to", "result"):
             c.get(step, key, str, swhere, required=False)
         c.get(step, "passed", bool, swhere, required=False)
-        if step.get("pair") is not None and c.get(step, "pair", bool, swhere, required=False):
+        if c.get(step, "pair", bool, swhere, required=False):
             before = dict(steps).get(j - 1, {}).get("kind")
             if step.get("kind") not in PAIRABLE or before not in OUTBOUND:
                 c.error("bad-pair", f"{swhere}.pair", f"only a response or output step right after a request, call or command can pair with it, found '{step.get('kind')}' after '{before}'.")
@@ -727,22 +727,19 @@ class Signoff(_Renderer):
         rows, checks = [], []
         for m, step in enumerate(trace["steps"]):
             if step["kind"] == "assertion":
-                checks.append(step)
+                checks.append((m, step))
             elif step.get("pair") and rows:
                 rows[-1].append((m, step))
             else:
                 rows.append([(m, step)])
         body, raw = [], []
         for n, group in enumerate(rows, 1):
-            (m, step), paired = group[0], group[1:]
             result = next((s["result"] for _, s in reversed(group) if s.get("result")), "")
-            body.append(self.part("trace_row", n=n, route=self.trace_route(step), what=self.tx(key, f"{base}.steps.{m}.label"), result=self.plain(result)))
-            for m, step in group:
-                raw.append(self.trace_raw_item(step, key, f"{base}.steps.{m}.label", n))
-        lines = "".join(self.part("trace_check", state="pass" if s.get("passed", True) else "fail", label=self.tx(key, f"{base}.steps.{m}.label"))
-                        for m, s in enumerate(trace["steps"]) if s["kind"] == "assertion")
-        raw += [self.trace_raw_item(s, key, f"{base}.steps.{m}.label", None) for m, s in enumerate(trace["steps"]) if s["kind"] == "assertion" and s.get("detail")]
-        raw = "".join(item for item in raw if item)
+            body.append(self.part("trace_row", n=n, route=self.trace_route(group[0][1]), what=self.tx(key, f"{base}.steps.{group[0][0]}.label"), result=self.plain(result)))
+            raw += [self.trace_raw_item(step, key, f"{base}.steps.{m}.label", n) for m, step in group]
+        lines = "".join(self.part("trace_check", state="pass" if s.get("passed", True) else "fail", label=self.tx(key, f"{base}.steps.{m}.label")) for m, s in checks)
+        raw += [self.trace_raw_item(s, key, f"{base}.steps.{m}.label", None) for m, s in checks]
+        raw = "".join(raw)
         title = f'<div class="so-trace-title">{self.tx(key, f"{base}.title")}</div>' if trace.get("title") else ""
         return self.part("trace", title=title, rows="".join(body), checks=lines, raw=self.part("trace_raw", items=raw) if raw else "")
 

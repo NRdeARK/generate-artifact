@@ -1,35 +1,60 @@
 <style>
 .se-stack > * + * { margin-top: 16px; }
-.se-top h2, .se-case h3 { margin: 0 0 6px; }
-.se-meta { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 10px 0 0; }
+.se-head h2, .se-case h3 { margin: 0 0 6px; }
+.se-meta { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 10px 0; }
 .se-meta dt { color: var(--fg-muted); font-size: 12px; }
 .se-meta dd { margin: 0; }
 .se-gate { border-width: 2px; }
 .se-gate .badge { font-size: 14px; padding: 4px 12px; }
 .se-gate ul, .se-errored ul { margin: 4px 0 0; padding-left: 20px; }
+.se-sub { margin: 14px 0 6px; font-size: 13px; font-weight: 600; }
+.se-ef { margin: 10px 0 0; font-size: 13px; }
 .se-pair { display: inline-block; margin: 0 8px 4px 0; white-space: nowrap; }
 .se-arm { font-size: 11px; color: var(--fg-muted); }
 .se-run { border-top: 1px solid var(--border); padding: 8px 0; }
 .se-run-head { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; }
 .se-err { color: var(--concern-fg); }
-.se-failed-item { margin: 8px 0; }
-.se-evidence { margin: 2px 0 0; color: var(--fg-muted); font-size: 13px; white-space: pre-wrap; }
 .se-group h4 { margin: 12px 0 2px; font-size: 13px; }
-.se-error-row { border-top: 1px solid var(--border); padding: 8px 0; }
+.se-error-row { border-top: 1px solid var(--border); padding: 6px 0; }
+.se-chat { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.se-msg { max-width: 92%; padding: 6px 10px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); }
+.se-msg.user { align-self: flex-end; background: var(--surface-alt); }
+.se-role { font-size: 11px; letter-spacing: 0.05em; text-transform: uppercase; color: var(--fg-muted); }
+.se-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.se-tool, .se-long { font-size: 13px; }
+.se-tool { border: 1px dashed var(--border); border-radius: 6px; padding: 4px 8px; }
+.se-tool > summary { font-family: var(--font-mono); font-size: 12px; overflow-wrap: anywhere; }
+.se-long > summary { color: var(--fg-muted); overflow-wrap: anywhere; }
+.se-tool > summary, .se-long > summary { cursor: pointer; }
+.se-pre { margin: 4px 0 0; padding: 6px 8px; max-height: 320px; overflow: auto; background: var(--surface-alt); border-radius: 4px; font-family: var(--font-mono); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.se-grade, .se-grades { display: flex; flex-direction: column; gap: 2px; padding: 6px 10px; border-left: 3px solid var(--border); font-size: 13px; }
+.se-grade-line { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
+.se-reason { color: var(--fg-muted); }
+@media (max-width: 760px) { .se-msg { max-width: 100%; } }
 </style>
 <div class="se-stack">
-{{top}}
-{{gate}}
-{{errored}}
-<section class="card"><div class="lbl">{{ui:se_arms_title}}</div>{{arms}}</section>
-<section class="card"><div class="lbl">{{ui:se_matrix_title}}</div>{{matrix}}</section>
+{{head}}
+{{results}}
 <div class="lbl">{{ui:se_runs_title}}</div>
 <section class="se-stack">{{runs}}</section>
 {{notes}}
 </div>
+<script>
+// print shows everything: open each closed disclosure for the print job, then restore it
+(function () {
+  var opened = [];
+  window.addEventListener("beforeprint", function () {
+    document.querySelectorAll(".se-stack details:not([open])").forEach(function (d) { d.open = true; opened.push(d); });
+  });
+  window.addEventListener("afterprint", function () {
+    opened.forEach(function (d) { d.open = false; });
+    opened = [];
+  });
+})();
+</script>
 
-<!--part:top-->
-<section class="card se-top">
+<!--part:head-->
+<section class="card se-head se-gate se-gate-{{verdict}}" role="status">
   <div class="lbl">{{ui:se_page_title}}</div>
   <h2>{{name}} {{mode}}</h2>
   <div>{{goal}}</div>
@@ -39,30 +64,35 @@
     <dt>{{ui:se_grader}}</dt><dd>{{grader}}</dd>
     <dt>{{ui:se_generated}}</dt><dd>{{generated}}</dd>
   </dl>
+  <p><strong>{{ui:se_gate}}:</strong> <span class="badge {{chip}}">{{label}}</span></p>
+  {{blocked}}{{reasons}}
 </section>
 <!--/part-->
 <!--part:reason-->
 <div class="muted"><strong>{{ui:se_ref_reason}}:</strong> {{reason}}</div>
 <!--/part-->
-<!--part:gate-->
-<section class="card se-gate se-gate-{{verdict}}" role="status">
-  <div class="lbl">{{ui:se_gate}}</div>
-  <p><span class="badge {{chip}}">{{label}}</span></p>
-  {{blocked}}{{reasons}}
-</section>
-<!--/part-->
 <!--part:gate_list-->
 <div><strong>{{title}}</strong><ul>{{items}}</ul></div>
 <!--/part-->
-<!--part:errored-->
-<section class="card se-errored" id="errored-runs">
-  <div class="lbl">{{ui:se_errored_title}} ({{count}})</div>
-  <p class="muted">{{ui:se_errored_intro}}</p>
-  {{rows}}
+<!--part:results-->
+<section class="card se-results">
+  <div class="lbl">{{ui:se_results_title}}</div>
+  <div class="se-sub">{{ui:se_arms_title}}</div>
+  {{arms}}
+  <div class="se-sub">{{ui:se_matrix_title}}</div>
+  {{matrix}}
+  {{errored}}
+  <p class="muted se-ef">{{ui:se_error_vs_fail}}</p>
 </section>
 <!--/part-->
+<!--part:errored-->
+<div class="se-errored" id="errored-runs">
+  <div class="se-sub">{{ui:se_errored_title}} ({{count}})</div>
+  {{rows}}
+</div>
+<!--/part-->
 <!--part:error_row-->
-<div class="se-error-row"><strong>#{{case}}</strong> · {{arm}} · {{variant}}<br><span class="se-err">{{error}}</span> {{transcript}}</div>
+<div class="se-error-row"><strong>#{{case}}</strong> · {{arm}} · {{variant}} · <span class="se-err">{{error}}</span></div>
 <!--/part-->
 <!--part:case-->
 <section class="card se-case" id="case-{{id}}">
@@ -75,15 +105,30 @@
 <!--/part-->
 <!--part:run-->
 <div class="se-run">
-  <div class="se-run-head"><strong>{{variant}}</strong> {{chip}} <span>{{score}}</span> <span class="muted">{{time}} · {{tokens}}</span> <span>{{links}}</span></div>
+  <div class="se-run-head"><strong>{{variant}}</strong> {{chip}} <span>{{score}}</span></div>
   {{detail}}
 </div>
 <!--/part-->
-<!--part:failed-->
-<details class="se-failed"><summary>{{title}} ({{count}})</summary>{{items}}</details>
+<!--part:chat-->
+<div class="se-chat">{{turns}}</div>
 <!--/part-->
-<!--part:failed_item-->
-<div class="se-failed-item"><div>{{text}}</div><div class="se-evidence"><strong>{{ui:se_evidence}}:</strong> {{evidence}}</div></div>
+<!--part:msg-->
+<div class="se-msg {{role}}"><div class="se-role">{{who}}</div>{{body}}</div>
+<!--/part-->
+<!--part:long-->
+<details class="se-long"><summary>{{snippet}} … <span class="muted">{{ui:se_show_all}}</span></summary><div class="se-text">{{body}}</div></details>
+<!--/part-->
+<!--part:tool-->
+<details class="se-tool"><summary>{{ui:se_tool}}: {{name}} {{args}}</summary><pre class="se-pre">{{full}}</pre>{{result}}</details>
+<!--/part-->
+<!--part:tool_result-->
+<div class="se-role">{{ui:se_tool_result}}</div><pre class="se-pre">{{result}}</pre>
+<!--/part-->
+<!--part:grade_block-->
+<div class="se-grades"><div class="se-role">{{title}}</div>{{items}}</div>
+<!--/part-->
+<!--part:grade_item-->
+<div class="se-grade"><div class="se-grade-line">{{chip}} <span>{{text}}</span></div><div class="se-reason">{{reason}}</div></div>
 <!--/part-->
 <!--part:notes-->
 <section class="card"><div class="lbl">{{ui:se_notes_title}}</div><ul>{{items}}</ul></section>

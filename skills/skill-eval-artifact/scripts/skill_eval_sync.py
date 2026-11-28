@@ -12,10 +12,9 @@ Exit codes: 0 ok, 1 validation errors (or warnings with --strict), 2 unreadable 
 import argparse
 import json
 import logging
-import os
+import re
 import sys
 from pathlib import Path
-from urllib.parse import quote
 
 if sys.version_info < (3, 9):
     sys.exit("skill_eval_sync needs Python 3.9 or newer. Run it with a newer interpreter.")
@@ -294,28 +293,96 @@ def check(path, strict):
     return data, findings, (1 if failed else 0)
 
 
-# --------------------------------------------------------------------------- grading.json (auto-inlined failures)
+# --------------------------------------------------------------------------- run files: transcript.md and grading.json
 
-def failed_assertions(root, run):
-    """(items, notice). items = [(text, evidence)] for expectations with passed == false. notice is None, 'absent',
-    'unsafe' or 'unreadable:<reason>'; it never raises, so a bad grading file cannot stop the page."""
-    rel = run.get("grading")
+LONG_CHARS, LONG_LINES, SNIPPET = 400, 8, 100  # longer chat text is collapsed behind its first line
+SECTION = re.compile(r"^## (Prompt|Assistant|Final result|Tool call: .+|Tool result)[ \t]*$", re.M)
+
+
+def read_workspace_file(root, rel):
+    """(text, notice) for a file named by a run. notice is None, 'absent', 'unsafe' or 'unreadable:<reason>'.
+    Never raises, and never reads outside the workspace: a bad file cannot stop the page."""
     if rel is None:
-        return [], "absent"
+        return None, "absent"
     path = resolve_rel_path(root, rel)
     if path is None:
-        return [], "unsafe"
+        return None, "unsafe"
     if not path.is_file():
-        return [], "absent"
+        return None, "absent"
     try:
-        grading = json.loads(path.read_text(encoding="utf-8"))
-        expectations = grading["expectations"]
+        return path.read_text(encoding="utf-8"), None
+    except (OSError, ValueError) as exc:  # UnicodeDecodeError is a ValueError
+        return None, f"unreadable:{type(exc).__name__}: {exc}"[:200]
+
+
+def read_grading(root, run):
+    """([(text, passed, evidence, turn)], notice). turn is the optional 1-based chat turn an assertion belongs to, else None."""
+    text, notice = read_workspace_file(root, run.get("grading"))
+    if notice:
+        return [], notice
+    try:
+        expectations = json.loads(text)["expectations"]
         if not isinstance(expectations, list):
             raise ValueError("'expectations' is not a list")
-    except (OSError, ValueError, KeyError, TypeError) as exc:
+    except (ValueError, KeyError, TypeError) as exc:
         return [], f"unreadable:{type(exc).__name__}: {exc}"[:200]
-    items = [(str(e.get("text", "")), str(e.get("evidence", ""))) for e in expectations if isinstance(e, dict) and e.get("passed") is False]
+    items = []
+    for e in expectations:
+        if isinstance(e, dict):
+            turn = e.get("turn") if isinstance(e.get("turn"), int) and not isinstance(e.get("turn"), bool) else None
+            items.append((str(e.get("text", "")), e.get("passed") is True, str(e.get("evidence", "")), turn))
     return items, None
+
+
+def _unfence(body):
+    lines = body.split("\n")
+    if lines and lines[0].startswith("```"):
+        lines = lines[1:]
+        if lines and lines[-1].strip() == "```":
+            lines = lines[:-1]
+    return "\n".join(lines)
+
+
+def parse_transcript(text):
+    """Chat turns from a dev-flow transcript.md: [{'role': 'user'|'assistant', 'text'} | {'role': 'tool', 'name', 'args', 'result'}].
+    A tool call takes the Tool result that follows it; a Final result that repeats the last assistant turn is dropped.
+    Raises ValueError when the file has no recognisable section."""
+    text = text.replace("\r\n", "\n")
+    marks = list(SECTION.finditer(text))
+    if not marks:
+        raise ValueError("no '## Prompt', '## Assistant' or '## Tool call' section found")
+    turns, final = [], None
+    for i, mark in enumerate(marks):
+        body = text[mark.end():marks[i + 1].start() if i + 1 < len(marks) else len(text)].strip()
+        head = mark.group(1)
+        if head == "Prompt":
+            turns.append({"role": "user", "text": body})
+        elif head == "Assistant":
+            turns.append({"role": "assistant", "text": body})
+        elif head == "Final result":
+            final = body
+        elif head.startswith("Tool call: "):
+            turns.append({"role": "tool", "name": head[len("Tool call: "):].strip(), "args": _unfence(body), "result": None})
+        elif turns and turns[-1]["role"] == "tool" and turns[-1]["result"] is None:
+            turns[-1]["result"] = _unfence(body)
+        else:
+            turns.append({"role": "tool", "name": "", "args": "", "result": _unfence(body)})
+    last = next((t for t in reversed(turns) if t["role"] == "assistant"), None)
+    if final and not (last and last["text"] == final):
+        turns.append({"role": "assistant", "text": final})
+    return turns
+
+
+def short_args(args):
+    """One line for a tool call: `key=value, ...` for a JSON object, else the text itself, cut at 100 characters."""
+    try:
+        data = json.loads(args)
+    except ValueError:
+        data = None
+    if isinstance(data, dict):
+        args = ", ".join(f"{k}={v if isinstance(v, str) else json.dumps(v, ensure_ascii=False)}" for k, v in data.items())
+    args = " ".join(args.split())
+    return args if len(args) <= SNIPPET else args[:SNIPPET - 3] + "..."
 
 
 # --------------------------------------------------------------------------- rendering
@@ -336,9 +403,9 @@ def fmt_num(stat, unit="", digits=1):
 
 
 class SkillEvalSite(_Renderer):
-    def __init__(self, data, th, root, out_dir, theme=DEFAULT_THEME, fonts="local"):
+    def __init__(self, data, th, root, theme=DEFAULT_THEME, fonts="local"):
         super().__init__(template_dirs=(TEMPLATES,), theme=theme, fonts=fonts)
-        self.data, self.root, self.out_dir = data, Path(root), Path(out_dir)
+        self.data, self.root = data, Path(root)
         self.entries, self.th_text = entries_of(data), th
         self.arms = [a for a in _list(data.get("arms")) if isinstance(a, dict)]
         self.cases = [c for c in _list(data.get("evals")) if isinstance(c, dict)]
@@ -354,40 +421,44 @@ class SkillEvalSite(_Renderer):
     def arm_label(self, arm):
         return self.tx(f"arm.{arm.get('arm')}", "label") or esc(_s(arm.get("label")))
 
-    def link(self, rel, label_key):
-        """A relative link from the output page to a workspace file, only when the path is safe and the file exists."""
-        target = resolve_rel_path(self.root, rel) if rel is not None else None
-        if target is None:
-            return f'<span class="muted">{self.ui(label_key)}: {self.ui("se_unsafe_path")}</span>' if rel is not None else ""
-        if not target.is_file():
-            return f'<span class="muted">{self.ui(label_key)}: <code>{esc(_s(rel))}</code></span>'
-        try:
-            href = os.path.relpath(target, self.out_dir.resolve()).replace(os.sep, "/")
-        except ValueError:  # different drive: no relative link exists
-            return f'<span class="muted">{self.ui(label_key)}: <code>{esc(_s(rel))}</code></span>'
-        return f'<a href="{esc(quote(href, safe="/._-~"), quote=True)}">{self.ui(label_key)}</a>'
+    def notice(self, kind, rel, absent_key, bad_key, quiet_absent=False):
+        """A short muted line for a transcript or grading file that cannot be shown; nothing when there is nothing to show."""
+        if rel is None or kind is None or (kind == "absent" and quiet_absent):
+            return ""
+        if kind == "absent":
+            text = self.ui(absent_key)
+        elif kind == "unsafe":
+            text = self.ui("se_unsafe_path")
+        else:
+            text = self.ui_fmt(bad_key, reason=kind.split(":", 1)[1].replace("{", "(").replace("}", ")"))
+        return f'<p class="muted">{text}</p>'
 
-    # --- sections
-    def top_card(self):
-        d, skill = self.data, _dict(self.data.get("skill"))
+    def text_block(self, text):
+        """Chat text, escaped and kept as written; a long one sits behind its first line."""
+        text = text.strip()
+        if len(text) <= LONG_CHARS and text.count("\n") < LONG_LINES:
+            return f'<div class="se-text">{esc(text)}</div>'
+        snippet = " ".join(text.split("\n", 1)[0].split())[:SNIPPET]
+        return self.part("long", snippet=esc(snippet), body=esc(text))
+
+    # --- header and gate: one block
+    def head_card(self):
+        d, skill, gate = self.data, _dict(self.data.get("skill")), _dict(self.data.get("gate"))
         mode = skill.get("mode") if skill.get("mode") in MODES else "update"
         reference = d.get("reference") if d.get("reference") in ("none", "old") else "none"
         reason = self.tx("reference_reason", "text") if _s(d.get("reference_reason")).strip() else ""
         models = _dict(d.get("models"))
-        return self.part("top", name=esc(_s(skill.get("name"))), mode=self.chip("", f"se_mode_{mode}"), goal=self.tx("goal", "goal", block=True),
-                         reference=self.ui(f"se_ref_{reference}"),
-                         reason=self.part("reason", reason=reason) if reason else "",
-                         runner=esc(_s(models.get("runner"))), grader=esc(_s(models.get("grader"))), generated=esc(_s(d.get("generated_at"))))
-
-    def gate_banner(self):
-        gate = _dict(self.data.get("gate"))
         verdict = gate.get("verdict") if gate.get("verdict") in VERDICTS else "inconclusive"
         blocked = "".join(f"<li>{self.ui('se_blocked_' + b) if b in BLOCKED_BY else esc(_s(b))}</li>" for b in _list(gate.get("blocked_by")))
         reasons = "".join(f"<li>{self.tx('gate', str(i), fmt=esc) or esc(_s(r))}</li>" for i, r in enumerate(_list(gate.get("reasons"))))
-        return self.part("gate", verdict=verdict, chip=VERDICT_CHIP[verdict], label=self.ui(f"se_verdict_{verdict}"),
+        return self.part("head", verdict=verdict, chip=VERDICT_CHIP[verdict], label=self.ui(f"se_verdict_{verdict}"),
+                         name=esc(_s(skill.get("name"))), mode=self.chip("", f"se_mode_{mode}"), goal=self.tx("goal", "goal", block=True),
+                         reference=self.ui(f"se_ref_{reference}"), reason=self.part("reason", reason=reason) if reason else "",
+                         runner=esc(_s(models.get("runner"))), grader=esc(_s(models.get("grader"))), generated=esc(_s(d.get("generated_at"))),
                          blocked=self.part("gate_list", title=self.ui("se_blocked_by"), items=blocked) if blocked else "",
                          reasons=self.part("gate_list", title=self.ui("se_reasons"), items=reasons) if reasons else "")
 
+    # --- results: arms, matrix, errored runs
     def errored_runs(self):
         bad = [r for r in self.runs if r.get("status") == "error" or r.get("error") is not None]
         if not bad:
@@ -395,8 +466,7 @@ class SkillEvalSite(_Renderer):
         arm_label = {a.get("arm"): self.arm_label(a) for a in self.arms}
         rows = "".join(self.part("error_row", case=esc(str(r.get("eval_id"))), arm=arm_label.get(r.get("arm"), esc(_s(r.get("arm")))),
                                  variant=self.ui(f"se_var_{r['variant']}") if r.get("variant") in VARIANTS else esc(_s(r.get("variant"))),
-                                 error=esc(_s(r.get("error")) or "–"), transcript=self.link(r.get("transcript"), "se_transcript"))
-                       for r in bad)
+                                 error=esc(_s(r.get("error")) or "–")) for r in bad)
         return self.part("errored", count=len(bad), rows=rows)
 
     def arms_table(self):
@@ -433,31 +503,54 @@ class SkillEvalSite(_Renderer):
                          "flip": [(f"se_var_{v}", pair(v)) for v in VARIANTS]})
         return self.table_set("se-matrix", columns, rows)
 
+    def results_card(self):
+        return self.part("results", arms=self.arms_table(), matrix=self.matrix(), errored=self.errored_runs())
+
+    # --- cases: each run as a conversation with its grading
+    def chat_turn(self, turn):
+        if turn["role"] == "tool":
+            result = self.part("tool_result", result=esc(turn["result"])) if turn["result"] else ""
+            return self.part("tool", name=esc(turn["name"] or "?"), args=esc(short_args(turn["args"])), full=esc(turn["args"]), result=result)
+        return self.part("msg", role=turn["role"], who=self.ui(f"se_chat_{turn['role']}"), body=self.text_block(turn["text"]))
+
+    def grade_item(self, item):
+        text, passed, evidence, _turn = item
+        return self.part("grade_item", chip=self.cell_chip("pass" if passed else "fail"), text=esc(text), reason=self.text_block(evidence) if evidence.strip() else "")
+
+    def chat(self, turns, items):
+        """The conversation with each assertion under the turn it names (`turn`); the rest in a short list at the end."""
+        by_turn = {}
+        for item in items:
+            by_turn.setdefault(item[3] if isinstance(item[3], int) and 1 <= item[3] <= len(turns) else None, []).append(item)
+        out = []
+        for n, turn in enumerate(turns, 1):
+            out.append(self.chat_turn(turn))
+            out += [self.grade_item(i) for i in by_turn.get(n, [])]
+        if by_turn.get(None):
+            out.append(self.part("grade_block", title=self.ui("se_grading"), items="".join(self.grade_item(i) for i in by_turn[None])))
+        return self.part("chat", turns="".join(out)) if out else ""
+
     def run_item(self, run):
-        items, notice = failed_assertions(self.root, run)
+        items, g_notice = read_grading(self.root, run)
         is_error = run.get("status") == "error" or run.get("error") is not None
-        state = "error" if is_error else None
+        text, t_notice = read_workspace_file(self.root, run.get("transcript"))
+        turns = []
+        if text is not None:
+            try:
+                turns = parse_transcript(text)
+            except ValueError as exc:
+                t_notice = f"unreadable:{type(exc).__name__}: {exc}"
         variant = run.get("variant")
+        state = "error" if is_error else None
         if state is None:
             total, passed = run.get("total"), run.get("passed")
             state = "pass" if isinstance(total, int) and total > 0 and passed == total else "fail"
-        detail = ""
-        if is_error:
-            detail = f'<p class="se-err"><strong>{self.ui("se_error_label")}:</strong> {esc(_s(run.get("error")) or "–")}</p>'
-        if notice == "absent":
-            detail += f'<p class="muted">{self.ui("se_no_grading")}</p>' if run.get("grading") is not None else ""
-        elif notice == "unsafe":
-            detail += f'<p class="muted">{self.ui("se_unsafe_path")}</p>'
-        elif notice:
-            detail += f'<p class="muted">{self.ui_fmt("se_bad_grading", reason=notice.split(":", 1)[1].replace("{", "(").replace("}", ")"))}</p>'
-        elif items:
-            lis = "".join(self.part("failed_item", text=esc(t), evidence=esc(e) if e else "–") for t, e in items)
-            detail += self.part("failed", title=self.ui("se_failed_assertions"), count=len(items), items=lis)
-        links = " · ".join(x for x in (self.link(run.get("transcript"), "se_transcript"), self.link(run.get("grading"), "se_grading")) if x)
+        detail = f'<p class="se-err"><strong>{self.ui("se_error_label")}:</strong> {esc(_s(run.get("error")) or "–")}</p>' if is_error else ""
+        detail += self.notice(t_notice, run.get("transcript"), "se_no_transcript", "se_bad_transcript", quiet_absent=is_error)
+        detail += self.notice(g_notice, run.get("grading"), "se_no_grading", "se_bad_grading")
         score = f'{esc(str(run.get("passed", "–")))}/{esc(str(run.get("total", "–")))}' if not is_error else "–"
         return self.part("run", variant=self.ui(f"se_var_{variant}") if variant in VARIANTS else esc(_s(variant)), chip=self.cell_chip(state), score=score,
-                         time=esc(fmt_num({"mean": run.get("time_seconds")}, "s")), tokens=esc(fmt_num({"mean": run.get("tokens")}, "", 0)),
-                         links=links, detail=detail)
+                         detail=detail + self.chat(turns, items))
 
     def runs_section(self):
         out = []
@@ -481,8 +574,7 @@ class SkillEvalSite(_Renderer):
 
     def render(self):
         skill = _dict(self.data.get("skill"))
-        content = self.fill(self.template("skill_eval.html"), top=self.top_card(), gate=self.gate_banner(), errored=self.errored_runs(),
-                            arms=self.arms_table(), matrix=self.matrix(), runs=self.runs_section(), notes=self.notes_card())
+        content = self.fill(self.template("skill_eval.html"), head=self.head_card(), results=self.results_card(), runs=self.runs_section(), notes=self.notes_card())
         name = _s(skill.get("name")) or "skill"
         return self.standalone_page(title=f"{self.ui_en['se_page_title']}: {name}", heading=f"{self.ui_en['se_page_title']}: {name}",
                                     subtitle=_s(self.data.get("generated_at")), content=content,
@@ -503,7 +595,7 @@ def cmd_render(args):
     src = Path(args.skill_eval)
     out = Path(args.output) if args.output else src.with_name(f"{src.stem}.html")
     th = load_th(src)
-    site = SkillEvalSite(data, th, src.resolve().parent, out.resolve().parent, theme=args.theme, fonts=args.fonts)
+    site = SkillEvalSite(data, th, src.resolve().parent, theme=args.theme, fonts=args.fonts)
     page = site.render()
     if args.dry_run:
         log.info("would write %s (%d bytes)", out, len(page.encode("utf-8")))

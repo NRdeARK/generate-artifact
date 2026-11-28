@@ -17,6 +17,9 @@ Input: `skill-eval.json`, schema `skill-eval/2` (see `dev-flow/docs/skill-eval-c
 | `errored-count`, `regression-case`, `run-error`, `gate-blocked-by` | warning | counts disagree; update without a regression case; errored run with no message; unknown `blocked_by` value |
 | `th-missing-file`, `th-missing`, `th-stale` | warning | Thai file absent, or entries missing or out of date |
 
+## Notes guidance
+Keep `notes[]` to what matters and is not already visible elsewhere on the page: insights, caveats, root-cause hypotheses, or follow-ups. Do not repeat the verdict, scores, pass/error counts, or token/time numbers. If there are no notes, leave `notes` empty (`[]`) and the Notes card is omitted.
+
 ## Thai file (`<stem>.th.json`)
 `{key: {"source_hash": "<12 hex>", "text": {path: thai}}}`. Keys and paths:
 `goal`/`goal`, `reference_reason`/`text`, `arm.<arm>`/`label`, `eval.<id>`/`behavior`, `gate`/`<reason index>`, `notes`/`<note index>`.

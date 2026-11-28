@@ -299,7 +299,7 @@
     }
   ],
   "notes": [
-    "variants passed: new 5/6, none 2/6",
-    "errored runs: none arm eval 2 thai_typo"
+    "The one new-arm failure is the long prompt on scanned pages: the OCR step is skipped when the task text is long, while the short and Thai prompts trigger it. Check SKILL.md step 2 before shipping.",
+    "The baseline timeout on the Thai-typo regression case looks like a runner hiccup, not a skill problem. Re-run it before trusting the baseline's score there."
   ]
 }

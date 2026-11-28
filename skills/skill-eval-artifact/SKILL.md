@@ -1,6 +1,6 @@
 ---
 name: skill-eval-artifact
-description: Render a dev-flow `skill-eval.json` (schema skill-eval/2) as ONE standalone HTML results page with an EN/TH toggle - gate verdict, per-arm table, per-case by variant matrix, runs with failed assertions inlined, errored runs, notes. Use when dev-flow's skill-eval stage has written skill-eval.json and the Owner needs a page to review it, or when the user asks to validate or render a skill-eval result. Not for intent/solution pages (solution-artifact) or sign-off pages.
+description: Render a dev-flow `skill-eval.json` (schema skill-eval/2) as ONE compact standalone HTML results page with an EN/TH toggle - combined header + gate card, combined results card (arms, case x variant matrix, errored runs), inline chat transcripts with tool calls and grading, and concise notes. Use when dev-flow's skill-eval stage has written skill-eval.json and the Owner needs a page to review it, or when the user asks to validate or render a skill-eval result. Not for intent/solution pages (solution-artifact) or sign-off pages.
 ---
 
 # skill-eval-artifact
@@ -25,14 +25,13 @@ python skills/skill-eval-artifact/scripts/skill_eval_sync.py i18n-diff <skill-ev
 
 1. `validate` the file. Fix errors. A missing `.th.json` is a warning only.
 2. If Thai is wanted, run `i18n-diff`, translate the listed entries into `<stem>.th.json` as `{key: {source_hash, text: {path: thai}}}`, run `i18n-diff` again until it prints `[]`.
-3. `render`, then give the user the HTML path. Links to transcripts and grading files are relative, so keep the page next to the eval workspace or pass `-o` inside it.
+3. `render`, then give the user the HTML path. Transcripts and grading files are read and inlined into the page, so the rendered HTML is self-contained (keep `fonts/` next to it when using `--fonts local`).
 
 ## What the page shows (and rules)
 
-- Top card: skill, mode, goal, reference with `reference_reason`, runner and grader models, time.
-- Gate banner: `gate.verdict` as supplied, with `blocked_by` and `reasons`. Chips carry a marker and border style, not only color.
-- Errored runs: always listed when any run has `status == "error"` or a non-null `error`, whatever the verdict.
-- Arms in the order the file gives them (reference, then new); a case by variant matrix with reference and new side by side.
-- Runs grouped by case and arm. Failed assertions (`passed == false`) are read from the adjacent `grading.json` and inlined in a collapsible block. A missing or unreadable grading file shows a notice instead.
-- Paths in `transcript` and `grading` must stay inside the workspace. Anything else (`..`, absolute, drive letters, backslashes, URL schemes, escaping symlinks) is a validation error and is never read or linked.
-- Only the fields listed in `skill-eval.md` are translatable. Grader evidence and run errors stay as written.
+- Header + gate (one card): skill, mode, goal, reference with `reference_reason`, runner and grader models, time, and `gate.verdict` as supplied with `blocked_by` and `reasons`. Chips carry a marker and border style, not only color.
+- Results (one card): arms in the order the file gives them (reference, then new), the case by variant matrix with reference and new side by side, errored runs (shown whenever any run has `status == "error"` or a non-null `error`, whatever the verdict), and a one-line explanation of `fail` vs `error`.
+- Cases: runs grouped by case and arm, rendered inline as a chat view (user / assistant turns, compact tool calls with collapsed results, long text collapsed by default) with grading assertions (pass/fail + grader reason) attached to their turn or listed at the end of the chat. No transcript/grading file links and no per-run token/time stats (arm summary already covers them).
+- Paths in `transcript` and `grading` must stay inside the workspace. Anything else (`..`, absolute, drive letters, backslashes, URL schemes, escaping symlinks) is a validation error and is never read. Missing or unreadable files show a short notice instead of crashing.
+- Notes (optional card, omitted when empty): only insights, caveats, or follow-ups that are not already visible elsewhere on the page. Do not repeat the gate verdict, pass counts, scores, errored-run counts, or token/time totals.
+- Only the fields listed in `skill-eval.md` are translatable. Chat transcripts, grader evidence, and run errors stay as written.

@@ -305,11 +305,12 @@ class RenderTests(unittest.TestCase):
 
     def test_parse_transcript_ignores_headings_inside_fenced_code_blocks(self):
         raw = ("# Transcript\n\n## Prompt\n\nRead doc.\n\n## Tool call: Read\n\n```json\n{\"p\": \"x.md\"}\n```\n\n"
-               "## Tool result\n\n```\n## Assistant\nfake turn\n## Prompt\nfake prompt\n```\n\n## Assistant\n\nReal reply.\n")
+               "## Tool result\n\n```\n## Assistant\nfake turn\n## Prompt\nfake prompt\n  ```\n\n## Assistant\n\n  ```\n## Prompt\nstill fenced\n  ```\nReal reply.\n")
         turns = se.parse_transcript(raw)
         self.assertEqual([t["role"] for t in turns], ["user", "tool", "assistant"])
         self.assertIn("## Assistant\nfake turn", turns[1]["result"])
-        self.assertEqual(turns[2]["text"], "Real reply.")
+        self.assertIn("still fenced", turns[2]["text"])
+        self.assertIn("Real reply.", turns[2]["text"])
 
     def test_default_output_is_stem_html_next_to_input(self):
         with Workspace() as ws:

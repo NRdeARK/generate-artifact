@@ -297,7 +297,7 @@ def check(path, strict):
 
 LONG_CHARS, LONG_LINES, SNIPPET = 400, 8, 100  # longer chat text is collapsed behind its first line
 SECTION = re.compile(r"^## (Prompt|Assistant|Final result|Tool call: .+|Tool result)[ \t]*$")
-FENCE_OPEN = re.compile(r"^(`{3,}|~{3,})(.*)$")
+FENCE_OPEN = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 
 
 def read_workspace_file(root, rel):
@@ -353,7 +353,7 @@ def parse_transcript(text):
     for line in text.replace("\r\n", "\n").split("\n"):
         if fence is not None:
             ch, width = fence
-            if line.rstrip(" \t").startswith(ch * width) and set(line.strip()) == {ch}:
+            if re.match(rf"^ {{0,3}}{re.escape(ch)}{{{width},}}[ \t]*$", line):
                 fence = None
             if sections:
                 sections[-1][1].append(line)

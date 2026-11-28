@@ -241,13 +241,66 @@ class RenderTests(unittest.TestCase):
             self.assertIn("late failure", out.read_text(encoding="utf-8"))
 
     def test_notes_card_is_rendered(self):
-        self.assertIn("variants passed: new 5/6, none 2/6", self.page)
+        self.assertIn("OCR step is skipped when the task text is long", self.page)
 
-    def test_failed_assertions_are_inlined_from_adjacent_grading_json(self):
-        self.assertIn("<details", self.page)
-        self.assertIn("The output says the pages were OCR", self.page)
-        self.assertIn("never mentions OCR", self.page)
-        self.assertNotIn("The summary mentions the document title", self.page)  # a passed assertion is not inlined
+    def test_empty_notes_omits_notes_card(self):
+        d = sample()
+        d["notes"] = []
+        with Workspace() as ws:
+            ws.write(d)
+            out = ws.root / "o.html"
+            self.assertEqual(run("render", str(ws.json), "-o", str(out))[0], 0)
+            self.assertNotIn(">Notes<", out.read_text(encoding="utf-8"))
+
+    def test_compact_layout_combines_header_gate_and_results_blocks(self):
+        self.assertEqual(self.page.count('class="card se-head '), 1)
+        self.assertEqual(self.page.count('class="card se-results"'), 1)
+        results = self.page.split('class="card se-results"')[1].split("</section>")[0]
+        self.assertIn("tblset-se-arms", results)
+        self.assertIn("tblset-se-matrix", results)
+        self.assertIn('id="errored-runs"', results)
+        self.assertIn("fail = the run finished", results)
+        self.assertIn('"beforeprint"', self.page)
+        self.assertIn('"afterprint"', self.page)
+
+    def test_case_blocks_have_no_file_links_and_no_per_run_stats(self):
+        cases_html = self.page.split('id="case-1"')[1]
+        self.assertNotIn("<a href=", cases_html)
+        self.assertNotIn("19.0s", cases_html)
+        self.assertNotIn("6,600", cases_html)
+
+    def test_chat_and_grading_are_inlined_with_turn_attachment_and_collapsed_tools(self):
+        case1 = self.page.split('id="case-1"')[1].split('id="case-2"')[0]
+        self.assertIn('class="se-chat"', case1)
+        self.assertIn('class="se-msg user"', case1)
+        self.assertIn('class="se-msg assistant"', case1)
+        self.assertIn('<details class="se-tool"><summary>', case1)
+        self.assertIn("Read file_path=skill/SKILL.md", case1)
+        # eval-1/new/run-1 has both passed and failed assertions inlined, with turn=4 attached before the end-of-chat list
+        new_run1 = case1.split("New version")[1].split('class="se-run"')[1]
+        self.assertIn("The output says the pages were OCR", new_run1)
+        self.assertIn("never mentions OCR", new_run1)
+        self.assertIn("The output has at most 5 bullet points", new_run1)
+        self.assertLess(new_run1.index("The output says the pages were OCR"), new_run1.index('class="se-grades"'))
+
+    def test_long_chat_text_is_collapsed_by_default(self):
+        with Workspace() as ws:
+            long_msg = "First line of a very long reply.\n" + ("More details here.\n" * 12)
+            (ws.root / "eval-1" / "new" / "run-1" / "transcript.md").write_text(
+                f"# Transcript\n\n## Prompt\n\nShort prompt.\n\n## Assistant\n\n{long_msg}", encoding="utf-8")
+            out = ws.root / "o.html"
+            self.assertEqual(run("render", str(ws.json), "-o", str(out))[0], 0)
+            page = out.read_text(encoding="utf-8")
+            self.assertIn('<details class="se-long"><summary>First line of a very long reply.', page)
+
+    def test_parse_transcript_dedupes_final_result_and_rejects_empty(self):
+        raw = "# Transcript\n\n## Prompt\n\nHi\n\n## Tool call: Read\n\n```json\n{\"p\": 1}\n```\n\n## Tool result\n\n```\nok\n```\n\n## Assistant\n\nDone.\n\n## Final result\n\nDone.\n"
+        turns = se.parse_transcript(raw)
+        self.assertEqual([t["role"] for t in turns], ["user", "tool", "assistant"])
+        self.assertEqual(turns[1]["name"], "Read")
+        self.assertEqual(turns[1]["result"], "ok")
+        with self.assertRaises(ValueError):
+            se.parse_transcript("plain text without sections")
 
     def test_default_output_is_stem_html_next_to_input(self):
         with Workspace() as ws:
@@ -327,15 +380,27 @@ class GradingFallbackTests(unittest.TestCase):
     def test_wrong_shape_grading_json_is_unreadable_not_a_crash(self):
         with Workspace() as ws:
             (ws.root / "eval-1" / "new" / "run-1" / "grading.json").write_text('{"expectations": 5}', encoding="utf-8")
-            items, notice = se.failed_assertions(ws.root, {"grading": "eval-1/new/run-1/grading.json"})
+            items, notice = se.read_grading(ws.root, {"grading": "eval-1/new/run-1/grading.json"})
             self.assertEqual(items, [])
             self.assertTrue(notice.startswith("unreadable"))
 
-    def test_failed_assertions_helper(self):
-        items, notice = se.failed_assertions(SAMPLE, {"grading": "eval-1/new/run-1/grading.json"})
+    def test_read_grading_helper(self):
+        items, notice = se.read_grading(SAMPLE, {"grading": "eval-1/new/run-1/grading.json"})
         self.assertIsNone(notice)
-        self.assertEqual(len(items), 1)
+        self.assertEqual(len(items), 3)
         self.assertIn("OCR", items[0][0])
+        self.assertFalse(items[0][1])
+        self.assertEqual(items[0][3], 4)
+
+    def test_absent_and_corrupt_transcript_show_notice_not_crash(self):
+        with Workspace() as ws:
+            (ws.root / "eval-1" / "new" / "run-1" / "transcript.md").unlink()
+            (ws.root / "eval-1" / "new" / "run-2" / "transcript.md").write_text("not a transcript", encoding="utf-8")
+            out = ws.root / "o.html"
+            self.assertEqual(run("render", str(ws.json), "-o", str(out))[0], 0)
+            page = out.read_text(encoding="utf-8")
+            self.assertIn("transcript.md not found", page)
+            self.assertIn("transcript.md is unreadable", page)
 
 
 class PathSafetyTests(unittest.TestCase):
@@ -348,14 +413,14 @@ class PathSafetyTests(unittest.TestCase):
                 d["runs"][0][key] = bad
                 self.assertIn("path-unsafe", codes(d), f"{key}={bad}")
 
-    def test_failed_assertions_never_reads_outside_the_workspace(self):
+    def test_workspace_readers_never_read_outside_the_workspace(self):
         with tempfile.TemporaryDirectory() as tmp:
             outside = Path(tmp) / "secret.json"
             outside.write_text('{"expectations": [{"text": "LEAK", "passed": false, "evidence": "x"}]}', encoding="utf-8")
             root = Path(tmp) / "ws"
             root.mkdir()
-            items, notice = se.failed_assertions(root, {"grading": "../secret.json"})
-            self.assertEqual((items, notice), ([], "unsafe"))
+            self.assertEqual(se.read_grading(root, {"grading": "../secret.json"}), ([], "unsafe"))
+            self.assertEqual(se.read_workspace_file(root, "../secret.json"), (None, "unsafe"))
 
     def test_render_refuses_a_traversal_path(self):
         d = sample()
@@ -384,6 +449,9 @@ class EscapingTests(unittest.TestCase):
             ws.write(d)
             (ws.root / "eval-1" / "new" / "run-1" / "grading.json").write_text(json.dumps(
                 {"expectations": [{"text": evil, "passed": False, "evidence": evil}]}), encoding="utf-8")
+            (ws.root / "eval-1" / "new" / "run-1" / "transcript.md").write_text(
+                f"# Transcript\n\n## Prompt\n\n{evil}\n\n## Tool call: {evil}\n\n```json\n{{\"a\": {json.dumps(evil)}}}\n```\n\n## Tool result\n\n```\n{evil}\n```\n\n## Assistant\n\n{evil}\n",
+                encoding="utf-8")
             out = ws.root / "o.html"
             code, _, err = run("render", str(ws.json), "-o", str(out))
             self.assertEqual(code, 0, err)
@@ -443,9 +511,10 @@ class I18nTests(unittest.TestCase):
         se_en = {k for k in en if k.startswith("se_")}
         self.assertEqual(se_en, {k for k in th if k.startswith("se_")})
         sources = SCRIPT.read_text(encoding="utf-8") + (SKILL / "templates" / "skill_eval.html").read_text(encoding="utf-8")
-        static = set(re.findall(r"(?<![A-Za-z0-9_])se_[a-z_]*[a-z]", sources)) - {"se_mode", "se_ref", "se_verdict", "se_blocked", "se_var", "se_cell"}
+        static = set(re.findall(r"(?<![A-Za-z0-9_])se_[a-z_]*[a-z]", sources)) - {"se_mode", "se_ref", "se_verdict", "se_blocked", "se_var", "se_cell", "se_chat"}
         dynamic = {f"se_{p}_{v}" for p, vs in (("mode", se.MODES), ("ref", ("none", "old")), ("verdict", se.VERDICTS),
-                                                ("blocked", se.BLOCKED_BY), ("var", se.VARIANTS), ("cell", se.CELLS)) for v in vs}
+                                                ("blocked", se.BLOCKED_BY), ("var", se.VARIANTS), ("cell", se.CELLS),
+                                                ("chat", ("user", "assistant"))) for v in vs}
         self.assertEqual((static | dynamic) - se_en, set(), "keys used in code but absent from en.json")
         self.assertEqual(se_en - static - dynamic, set(), "keys in en.json that nothing uses")
 

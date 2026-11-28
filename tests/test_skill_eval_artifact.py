@@ -207,8 +207,26 @@ class RenderTests(unittest.TestCase):
 
     def test_matrix_has_each_case_variant_and_regression_badge(self):
         matrix = self.page.split('class="tblset tblset-se-matrix"')[1]
-        for text in ("handles scanned pages", "keeps the basic summary format", "regression", "Thai with typos"):
+        for text in ("handles scanned pages", "keeps the basic summary format", "regression", "Thai with typos", 'class="se-pairs"'):
             self.assertIn(text, matrix)
+
+    def test_passing_runs_and_all_pass_cases_collapse_by_default(self):
+        case1 = self.page.split('id="case-1"')[1].split('id="case-2"')[0]
+        self.assertTrue(case1.startswith(" open>"), "case with failures starts expanded")
+        self.assertIn('<details class="se-run" open>', case1, "failing run starts expanded")
+        self.assertIn('<details class="se-run">', case1, "passing run starts collapsed")
+        d = sample()
+        for r in d["runs"]:
+            if r["eval_id"] == 2:
+                r["status"], r["error"], r["passed"], r["total"], r["pass_rate"] = "graded", None, 3, 3, 1.0
+        d["arms"][0]["errored_runs"] = 0
+        with Workspace() as ws:
+            ws.write(d)
+            out = ws.root / "o.html"
+            self.assertEqual(run("render", str(ws.json), "-o", str(out))[0], 0)
+            page = out.read_text(encoding="utf-8")
+        self.assertIn('id="case-2">', page, "all-pass case starts collapsed")
+        self.assertNotIn('id="case-2" open>', page)
 
     def test_status_chips_carry_non_color_classes(self):
         for cls in ("st-pass", "st-block", "st-concern", "st-inconclusive"):

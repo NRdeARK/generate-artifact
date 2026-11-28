@@ -512,7 +512,7 @@ class SkillEvalSite(_Renderer):
 
             def pair(variant):
                 row = _dict(cell_map.get(variant))
-                return " ".join(f'<span class="se-pair"><span class="se-arm">{esc(_s(n))}</span> {self.cell_chip(row.get(n))}</span>' for n in names)
+                return '<div class="se-pairs">' + "".join(f'<span class="se-pair"><span class="se-arm">{esc(_s(n))}</span>{self.cell_chip(row.get(n))}</span>' for n in names) + "</div>"
 
             head = f'<strong>#{esc(str(case.get("id")))}</strong> {behavior}'
             rows.append({"cells": [(head + (" " + meta if meta else ""), "se-case")] + [pair(v) for v in VARIANTS], "title": f"#{esc(str(case.get('id')))}",
@@ -566,20 +566,27 @@ class SkillEvalSite(_Renderer):
         detail += self.notice(t_notice, run.get("transcript"), "se_no_transcript", "se_bad_transcript", quiet_absent=is_error)
         detail += self.notice(g_notice, run.get("grading"), "se_no_grading", "se_bad_grading")
         score = f'{esc(str(run.get("passed", "–")))}/{esc(str(run.get("total", "–")))}' if not is_error else "–"
-        return self.part("run", variant=self.ui(f"se_var_{variant}") if variant in VARIANTS else esc(_s(variant)), chip=self.cell_chip(state), score=score,
-                         detail=detail + self.chat(turns, items))
+        open_attr = "" if state == "pass" else " open"
+        return self.part("run", open_attr=open_attr, variant=self.ui(f"se_var_{variant}") if variant in VARIANTS else esc(_s(variant)), chip=self.cell_chip(state), score=score,
+                         detail=detail + self.chat(turns, items)), state
 
     def runs_section(self):
         out = []
         for case in self.cases:
             behavior = self.tx(f"eval.{case.get('id')}", "behavior") or esc(_s(case.get("behavior")))
-            groups = []
+            meta = self.chip("st-concern", "se_regression") if case.get("regression") else ""
+            groups, states = [], []
             for arm in self.arms:
                 mine = sorted((r for r in self.runs if r.get("eval_id") == case.get("id") and r.get("arm") == arm.get("arm")),
                               key=lambda r: r.get("run") if isinstance(r.get("run"), int) else 99)
                 if mine:
-                    groups.append(self.part("run_group", arm=self.arm_label(arm), runs="".join(self.run_item(r) for r in mine)))
-            out.append(self.part("case", id=esc(str(case.get("id"))), behavior=behavior, groups="".join(groups) or f'<p class="muted">{self.ui("se_runs_none")}</p>'))
+                    rendered = [self.run_item(r) for r in mine]
+                    states += [s for _, s in rendered]
+                    groups.append(self.part("run_group", arm=self.arm_label(arm), runs="".join(h for h, _ in rendered)))
+            all_pass = bool(states) and all(s == "pass" for s in states)
+            status = self.cell_chip("pass") if all_pass else ""
+            out.append(self.part("case", id=esc(str(case.get("id"))), open_attr="" if all_pass else " open", behavior=behavior, meta=meta, status=status,
+                                 groups="".join(groups) or f'<p class="muted">{self.ui("se_runs_none")}</p>'))
         return "".join(out)
 
     def notes_card(self):

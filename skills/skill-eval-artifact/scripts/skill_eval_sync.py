@@ -535,17 +535,17 @@ class SkillEvalSite(_Renderer):
         return self.part("grade_item", chip=self.cell_chip("pass" if passed else "fail"), text=esc(text), reason=self.text_block(evidence) if evidence.strip() else "")
 
     def chat(self, turns, items):
-        """The conversation with each assertion under the turn it names (`turn`); the rest in a short list at the end."""
+        """Render the conversation panel and a separate grading panel below it (turn-attached assertions stay under their turn)."""
         by_turn = {}
         for item in items:
             by_turn.setdefault(item[3] if isinstance(item[3], int) and 1 <= item[3] <= len(turns) else None, []).append(item)
-        out = []
+        chat_parts = []
         for n, turn in enumerate(turns, 1):
-            out.append(self.chat_turn(turn))
-            out += [self.grade_item(i) for i in by_turn.get(n, [])]
-        if by_turn.get(None):
-            out.append(self.part("grade_block", title=self.ui("se_grading"), items="".join(self.grade_item(i) for i in by_turn[None])))
-        return self.part("chat", turns="".join(out)) if out else ""
+            chat_parts.append(self.chat_turn(turn))
+            chat_parts += [self.grade_item(i) for i in by_turn.get(n, [])]
+        chat_html = self.part("chat", turns="".join(chat_parts)) if chat_parts else ""
+        grade_html = self.part("grade_block", title=self.ui("se_grading"), items="".join(self.grade_item(i) for i in by_turn[None])) if by_turn.get(None) else ""
+        return chat_html + grade_html
 
     def run_item(self, run):
         items, g_notice = read_grading(self.root, run)
@@ -596,9 +596,22 @@ class SkillEvalSite(_Renderer):
         lis = "".join(f"<li>{self.tx('notes', str(i)) or esc(self.data['notes'][i])}</li>" for i in notes)
         return self.part("notes", items=lis)
 
+    def side_links(self):
+        links = [
+            self.part("side_link", id="se-head", label=self.ui("se_gate")),
+            self.part("side_link", id="se-results", label=self.ui("se_results_title")),
+        ]
+        for case in self.cases:
+            cid = esc(str(case.get("id")))
+            behavior = self.tx(f"eval.{case.get('id')}", "behavior") or esc(_s(case.get("behavior")))
+            links.append(self.part("side_link", id=f"case-{cid}", label=f"<strong>#{cid}</strong> {behavior}"))
+        if any(isinstance(n, str) and n.strip() for n in _list(self.data.get("notes"))):
+            links.append(self.part("side_link", id="se-notes", label=self.ui("se_notes_title")))
+        return "".join(links)
+
     def render(self):
         skill = _dict(self.data.get("skill"))
-        content = self.fill(self.template("skill_eval.html"), head=self.head_card(), results=self.results_card(), runs=self.runs_section(), notes=self.notes_card())
+        content = self.fill(self.template("skill_eval.html"), side=self.side_links(), head=self.head_card(), results=self.results_card(), runs=self.runs_section(), notes=self.notes_card())
         name = _s(skill.get("name")) or "skill"
         return self.standalone_page(title=f"{self.ui_en['se_page_title']}: {name}", heading=f"{self.ui_en['se_page_title']}: {name}",
                                     subtitle=_s(self.data.get("generated_at")), content=content,

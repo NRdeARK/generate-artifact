@@ -1,5 +1,17 @@
 <style>
-.se-stack > * + * { margin-top: 16px; }
+.se-side-wrap { width: 220px; flex: none; position: sticky; top: calc(var(--header-h, 0px) + 12px); max-height: calc(100vh - var(--header-h, 0px) - 24px); display: flex; flex-direction: column; gap: 8px; z-index: 20; transition: width 0.22s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.se-side-wrap > .side { width: 100%; position: static; flex: 1; min-height: 0; max-height: calc(100vh - var(--header-h, 0px) - 72px); overflow-y: auto; overscroll-behavior: contain; opacity: 1; transition: opacity 0.18s ease, max-height 0.22s cubic-bezier(0.2, 0.8, 0.2, 1), padding 0.22s ease; }
+.se-idx-toggle { align-self: flex-start; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 108px; box-sizing: border-box; padding: 5px 11px; font: inherit; font-size: 12px; font-weight: 500; color: var(--fg); background: var(--surface); border: 1.5px solid var(--fg-muted); border-radius: 6px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.10); cursor: pointer; white-space: nowrap; }
+.se-idx-toggle:hover { background: var(--surface-alt); }
+.se-mob-ico { display: none; }
+.se-idx-toggle[aria-expanded="true"] .se-idx-show { display: none; }
+.se-idx-toggle[aria-expanded="false"] .se-idx-hide { display: none; }
+.se-split.side-collapsed .se-side-wrap:not(:hover):not(:focus-within):not(.peeking) { width: 108px; gap: 0; }
+.se-split.side-collapsed .se-side-wrap:not(:hover):not(:focus-within):not(.peeking) > .side { max-height: 0; opacity: 0; padding-top: 0; padding-bottom: 0; border-right-color: transparent; overflow: hidden; pointer-events: none; }
+.se-split.side-collapsed .main-col { padding-left: 16px; }
+@media (prefers-reduced-motion: reduce) { .se-side-wrap, .se-side-wrap > .side { transition: none; } }
+.se-stack { display: flex; flex-direction: column; gap: 16px; }
+.se-stack > * + * { margin-top: 0; }
 .se-cases > * + * { margin-top: 22px; }
 .se-head h2 { margin: 0 0 6px; }
 .se-meta { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 10px 0; }
@@ -25,34 +37,110 @@
 .se-run-head .badge, .se-run-head > span { margin-left: 6px; vertical-align: middle; }
 .se-err { color: var(--concern-fg); margin: 8px 0 0; }
 .se-error-row { border-top: 1px solid var(--border); padding: 6px 0; }
-.se-chat { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
-.se-msg { max-width: 92%; padding: 6px 10px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); }
+.se-chat { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; padding: 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+.se-msg { max-width: 92%; padding: 6px 10px; border-radius: 10px; border: 1px solid var(--border); background: var(--bg); }
 .se-msg.user { align-self: flex-end; background: var(--surface-alt); }
 .se-role { font-size: 11px; letter-spacing: 0.05em; text-transform: uppercase; color: var(--fg-muted); }
+.se-panel-head { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--fg-muted); padding-bottom: 6px; border-bottom: 1px solid var(--border); }
 .se-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .se-tool, .se-long { font-size: 13px; }
-.se-tool { border: 1px dashed var(--border); border-radius: 6px; padding: 4px 8px; background: var(--surface); }
+.se-tool { border: 1px dashed var(--border); border-radius: 6px; padding: 4px 8px; background: var(--bg); }
 .se-tool > summary { font-family: var(--font-mono); font-size: 12px; overflow-wrap: anywhere; }
 .se-long > summary { color: var(--fg-muted); overflow-wrap: anywhere; }
 .se-tool > summary, .se-long > summary { cursor: pointer; }
 .se-pre { margin: 4px 0 0; padding: 6px 8px; max-height: 320px; overflow: auto; background: var(--surface-alt); border-radius: 4px; font-family: var(--font-mono); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
-.se-grade, .se-grades { display: flex; flex-direction: column; gap: 2px; padding: 6px 10px; border-left: 3px solid var(--border); font-size: 13px; }
-.se-grades .se-grade { border-left: none; padding: 4px 0; }
+.se-grades { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; padding: 10px 14px; border: 1px solid var(--border); border-left: 4px solid var(--fg-muted); border-radius: 8px; background: var(--surface-alt); font-size: 13px; }
+.se-grade { display: flex; flex-direction: column; gap: 2px; padding: 6px 10px; border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: 6px; background: var(--surface-alt); margin: 2px 0 4px 16px; font-size: 13px; }
+.se-grades .se-grade { border: none; border-top: 1px solid var(--border); border-radius: 0; background: transparent; margin: 0; padding: 6px 0 2px; }
+.se-grades .se-panel-head + .se-grade { border-top: none; padding-top: 2px; }
 .se-grade-line { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
 .se-reason { color: var(--fg-muted); }
-@media (max-width: 760px) { .se-msg { max-width: 100%; } }
+@media (max-width: 760px) {
+  .se-msg { max-width: 100%; }
+  .se-desk-ico { display: none; }
+  .se-mob-ico { display: inline; }
+  .se-split { flex-direction: column; align-items: stretch; }
+  .se-split .main-col, .se-split.side-collapsed .main-col { width: 100%; max-width: 100%; padding-left: 0; }
+  .se-side-wrap { width: 100%; position: sticky; top: calc(var(--header-h, 0px) + 8px); max-height: none; gap: 0; transition: none; z-index: 25; margin-bottom: 12px; }
+  .se-idx-toggle { display: inline-flex; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.10); }
+  .se-split.side-collapsed .se-side-wrap,
+  .se-split.side-collapsed .se-side-wrap:not(:hover):not(:focus-within):not(.peeking) { width: 100%; gap: 0; }
+  .se-split.side-collapsed .se-side-wrap > .side,
+  .se-split.side-collapsed .se-side-wrap:not(:hover):not(:focus-within):not(.peeking) > .side { display: none; max-height: 0; opacity: 0; pointer-events: none; }
+  .se-split:not(.side-collapsed) .se-side-wrap > .side { display: flex; position: absolute; top: 100%; left: 0; right: 0; width: 100%; margin-top: 6px; max-height: 60vh; opacity: 1; padding: 14px; border: 1.5px solid var(--fg-muted); border-radius: 8px; box-shadow: 0 10px 28px rgba(0, 0, 0, 0.16); overflow-y: auto; overscroll-behavior: contain; pointer-events: auto; }
+}
 @media print { .se-pre { max-height: none; overflow: visible; } }
+@media print { .se-side-wrap { display: none; } }
 </style>
-<div class="se-stack">
-{{head}}
-{{results}}
-<div class="lbl">{{ui:se_runs_title}}</div>
-<section class="se-cases">{{runs}}</section>
-{{notes}}
+<div class="split se-split side-collapsed">
+  <div class="se-side-wrap">
+    <button type="button" class="se-idx-toggle" data-side-toggle aria-expanded="false">
+      <span class="se-idx-hide"><span class="se-desk-ico" aria-hidden="true">&laquo;</span><span class="se-mob-ico" aria-hidden="true">&times;</span> {{ui:se_hide_index}}</span>
+      <span class="se-idx-show"><span class="se-desk-ico" aria-hidden="true">&raquo;</span><span class="se-mob-ico" aria-hidden="true">&#9776;</span> {{ui:se_index}}</span>
+    </button>
+    <aside class="side">
+      <span class="lbl">{{ui:se_index}}</span>{{side}}
+    </aside>
+  </div>
+  <div class="main-col se-stack">
+    {{head}}
+    {{results}}
+    <div class="lbl">{{ui:se_runs_title}}</div>
+    <section class="se-cases">{{runs}}</section>
+    {{notes}}
+  </div>
 </div>
 <script>
-// print shows everything: open each closed disclosure for the print job, then restore it
+// collapsible sidebar index (hover opens dedicated sidebar, click pins/unpins) + print disclosure expansion
 (function () {
+  var hideTimer = null;
+  document.addEventListener("mouseover", function (e) {
+    var wrap = e.target.closest ? e.target.closest(".se-split.side-collapsed .se-side-wrap") : null;
+    if (!wrap) return;
+    clearTimeout(hideTimer);
+    wrap.classList.add("peeking");
+  });
+  document.addEventListener("mouseout", function (e) {
+    var wrap = e.target.closest ? e.target.closest(".se-split.side-collapsed .se-side-wrap") : null;
+    if (!wrap || (e.relatedTarget && wrap.contains(e.relatedTarget))) return;
+    clearTimeout(hideTimer);
+    hideTimer = setTimeout(function () { wrap.classList.remove("peeking"); }, 220);
+  });
+  document.addEventListener("click", function (e) {
+    var btn = e.target.closest ? e.target.closest("[data-side-toggle]") : null;
+    if (btn) {
+      var split = btn.closest(".se-split");
+      if (!split) return;
+      var wrap = btn.closest(".se-side-wrap");
+      var collapsed = split.classList.toggle("side-collapsed");
+      btn.setAttribute("aria-expanded", collapsed ? "false" : "true");
+      if (collapsed) {
+        clearTimeout(hideTimer);
+        if (wrap) wrap.classList.remove("peeking");
+        btn.blur();
+      }
+      return;
+    }
+    var link = e.target.closest ? e.target.closest(".se-side-wrap .side a") : null;
+    if (link) {
+      var href = link.getAttribute("href") || "";
+      if (href.charAt(0) === "#") {
+        var target = document.getElementById(href.slice(1));
+        if (target && target.tagName === "DETAILS") target.open = true;
+      }
+      var wrap = link.closest(".se-side-wrap");
+      var split = link.closest(".se-split");
+      if (wrap && link.closest(".se-split.side-collapsed")) {
+        wrap.classList.remove("peeking");
+        link.blur();
+      } else if (split && window.matchMedia && window.matchMedia("(max-width: 760px)").matches) {
+        split.classList.add("side-collapsed");
+        var toggle = wrap ? wrap.querySelector("[data-side-toggle]") : null;
+        if (toggle) toggle.setAttribute("aria-expanded", "false");
+        link.blur();
+      }
+    }
+  });
   var opened = [];
   window.addEventListener("beforeprint", function () {
     document.querySelectorAll(".se-stack details:not([open])").forEach(function (d) { d.open = true; opened.push(d); });
@@ -65,7 +153,7 @@
 </script>
 
 <!--part:head-->
-<section class="card se-head se-gate se-gate-{{verdict}}" role="status">
+<section class="card se-head se-gate se-gate-{{verdict}}" id="se-head" role="status">
   <div class="lbl">{{ui:se_page_title}}</div>
   <h2>{{name}} {{mode}}</h2>
   <div>{{goal}}</div>
@@ -86,7 +174,7 @@
 <div><strong>{{title}}</strong><ul>{{items}}</ul></div>
 <!--/part-->
 <!--part:results-->
-<section class="card se-results">
+<section class="card se-results" id="se-results">
   <div class="lbl">{{ui:se_results_title}}</div>
   <div class="se-sub">{{ui:se_arms_title}}</div>
   {{arms}}
@@ -121,7 +209,7 @@
 </details>
 <!--/part-->
 <!--part:chat-->
-<div class="se-chat">{{turns}}</div>
+<div class="se-chat"><div class="se-panel-head">{{ui:se_conversation}}</div>{{turns}}</div>
 <!--/part-->
 <!--part:msg-->
 <div class="se-msg {{role}}"><div class="se-role">{{who}}</div>{{body}}</div>
@@ -136,11 +224,14 @@
 <div class="se-role">{{ui:se_tool_result}}</div><pre class="se-pre">{{result}}</pre>
 <!--/part-->
 <!--part:grade_block-->
-<div class="se-grades"><div class="se-role">{{title}}</div>{{items}}</div>
+<div class="se-grades"><div class="se-panel-head">{{title}}</div>{{items}}</div>
 <!--/part-->
 <!--part:grade_item-->
 <div class="se-grade"><div class="se-grade-line">{{chip}} <span>{{text}}</span></div><div class="se-reason">{{reason}}</div></div>
 <!--/part-->
 <!--part:notes-->
-<section class="card"><div class="lbl">{{ui:se_notes_title}}</div><ul>{{items}}</ul></section>
+<section class="card" id="se-notes"><div class="lbl">{{ui:se_notes_title}}</div><ul>{{items}}</ul></section>
+<!--/part-->
+<!--part:side_link-->
+<a href="#{{id}}">{{label}}</a>
 <!--/part-->

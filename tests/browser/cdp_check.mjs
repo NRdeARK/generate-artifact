@@ -674,7 +674,7 @@ async function main() {
         btn.click();
         const r1 = main.getBoundingClientRect();
         const opened = side.getBoundingClientRect().height > 20;
-        const shift = Math.abs(r1.left - r0.left) + Math.abs(r1.width - r0.width);
+        const shift = Math.abs(r1.left - r0.left) + Math.abs(r1.top - r0.top) + Math.abs(r1.width - r0.width);
         side.querySelector("a").click();
         const closed = getComputedStyle(side).display === "none";
         return { vis, initClosed, opened, shift, closed };
@@ -716,6 +716,8 @@ async function main() {
         return { init, pinned, unpinned };
       })()`);
       record("standalone.signoff.desktop_index_toggle", soDesk.init === "false" && soDesk.pinned === "true" && soDesk.unpinned === "false", JSON.stringify(soDesk));
+    } else {
+      record("standalone.signoff.present", false, `missing ${signoffFile}`);
     }
 
     const skillEvalFile = path.join(standalone, "skill-eval.html");
@@ -731,19 +733,23 @@ async function main() {
       await emulate("phone", PHONE);
       await gotoFile(skillEvalFile);
       await screenshot("standalone-skill-eval-phone390");
-      const seTbl = await ev(`(() => {
+      const seTblOpen = await ev(`(() => {
         const flipBtn = document.querySelector('.view-toggle [data-table-view="flip"]');
         const cardsBtn = document.querySelector('.view-toggle [data-table-view="cards"]');
         if (!flipBtn || !cardsBtn) return { ok: false, reason: "missing toggle buttons" };
         const initFlip = flipBtn.getAttribute("aria-pressed") === "true" && getComputedStyle(document.querySelector(".tbl-flip")).display !== "none";
         cardsBtn.click();
         const cardsShown = cardsBtn.getAttribute("aria-pressed") === "true" && getComputedStyle(document.querySelector(".item-cards")).display !== "none";
-        flipBtn.click();
-        const backFlip = flipBtn.getAttribute("aria-pressed") === "true";
-        return { ok: initFlip && cardsShown && backFlip, initFlip, cardsShown, backFlip };
+        return { ok: initFlip && cardsShown, initFlip, cardsShown };
       })()`);
       const seCardsOv = await ev(overflowJs());
-      record("standalone.skill_eval.table_toggle", seTbl.ok && seCardsOv.sw === seCardsOv.vw && seCardsOv.bad.length === 0, JSON.stringify({ ...seTbl, sw: seCardsOv.sw, vw: seCardsOv.vw }));
+      const seBackFlip = await ev(`(() => {
+        const flipBtn = document.querySelector('.view-toggle [data-table-view="flip"]');
+        if (!flipBtn) return false;
+        flipBtn.click();
+        return flipBtn.getAttribute("aria-pressed") === "true";
+      })()`);
+      record("standalone.skill_eval.table_toggle", seTblOpen.ok && seBackFlip && seCardsOv.sw === seCardsOv.vw && seCardsOv.bad.length === 0, JSON.stringify({ ...seTblOpen, backFlip: seBackFlip, sw: seCardsOv.sw, vw: seCardsOv.vw, bad: seCardsOv.bad }));
 
       const seMob = await ev(`(() => {
         const btn = document.querySelector(".se-idx-toggle");
@@ -755,7 +761,7 @@ async function main() {
         btn.click();
         const r1 = main.getBoundingClientRect();
         const opened = side.getBoundingClientRect().height > 20;
-        const shift = Math.abs(r1.left - r0.left) + Math.abs(r1.width - r0.width);
+        const shift = Math.abs(r1.left - r0.left) + Math.abs(r1.top - r0.top) + Math.abs(r1.width - r0.width);
         side.querySelector("a").click();
         const closed = getComputedStyle(side).display === "none";
         return { vis, initClosed, opened, shift, closed };
@@ -793,6 +799,8 @@ async function main() {
         cells: document.querySelectorAll(".tbl-normal td").length,
       }))()`);
       record("standalone.skill_eval.desktop_tables", seDesk.flip === "none" && seDesk.toggle === "none" && seDesk.cards === "none" && seDesk.cells > 0, JSON.stringify(seDesk));
+    } else {
+      record("standalone.skill_eval.present", false, `missing ${skillEvalFile}`);
     }
   }
 }

@@ -51,7 +51,8 @@
 
 /* use cases: collapsible dedicated sidebar — starts collapsed, hover opens it, click pins/unpins, smooth transition */
 .so-side-wrap { width: 220px; flex: none; position: sticky; top: calc(var(--header-h, 0px) + 12px); max-height: calc(100vh - var(--header-h, 0px) - 24px); display: flex; flex-direction: column; gap: 8px; z-index: 20; transition: width 0.22s cubic-bezier(0.2, 0.8, 0.2, 1); }
-.so-side-wrap > .side { width: 100%; position: static; flex: 1; min-height: 0; max-height: calc(100vh - var(--header-h, 0px) - 72px); overflow-y: auto; overscroll-behavior: contain; opacity: 1; transition: opacity 0.18s ease, max-height 0.22s cubic-bezier(0.2, 0.8, 0.2, 1), padding 0.22s ease; }
+.so-side-wrap > .side { width: 100%; position: static; flex: 1; min-height: 0; max-height: calc(100vh - var(--header-h, 0px) - 72px); gap: 8px; overflow-y: auto; overscroll-behavior: contain; opacity: 1; transition: opacity 0.18s ease, max-height 0.22s cubic-bezier(0.2, 0.8, 0.2, 1), padding 0.22s ease; }
+.so-side-wrap > .side a { padding: 6px 8px; line-height: 1.45; }
 .so-idx-toggle { align-self: flex-start; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 108px; box-sizing: border-box; padding: 5px 11px; font: inherit; font-size: 12px; font-weight: 500; color: var(--fg); background: var(--surface); border: 1.5px solid var(--fg-muted); border-radius: 6px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.10); cursor: pointer; white-space: nowrap; }
 .so-idx-toggle:hover { background: var(--surface-alt); }
 .so-mob-ico { display: none; }

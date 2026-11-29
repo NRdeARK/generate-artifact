@@ -46,19 +46,16 @@
           "kind": "good",
           "title": "A three-page scan becomes a summary",
           "narrative": "The user drops quarterly-scan.pdf (three scanned pages) onto the upload page. About four seconds later the summary appears with the source text underneath, and each page is marked as scanned with its OCR confidence.",
-          "screenshots": [
-            {"src": "media/shot-s1-desktop.webp", "caption": "Result page for the scanned report", "viewport": "Desktop 1280px"},
-            {"src": "media/shot-s1-mobile.webp", "caption": "The same result on a phone", "viewport": "Mobile 360px"}
-          ],
           "diagram": {"src": "media/flow-uc1.svg", "caption": "How a scanned PDF travels from upload to a saved summary"},
           "trace": {
             "title": "Upload to summary",
             "steps": [
+              {"kind": "action", "from": "User", "to": "Page", "label": "User drops quarterly-scan.pdf onto the upload page", "result": "file selected"},
               {"kind": "request", "from": "Page", "to": "API", "label": "The web page uploads the file", "detail": "POST /v1/summaries\nContent-Type: multipart/form-data\nfile=quarterly-scan.pdf (3 pages, 1.8 MB)"},
               {"kind": "response", "label": "The API accepts it and queues a job", "pair": true, "result": "202 queued", "detail": "202 Accepted\n{ \"job\": \"j_8f21\", \"status\": \"queued\" }"},
               {"kind": "call", "from": "Worker", "to": "OCR", "label": "The worker runs OCR on the pages that are only images", "result": "ok", "detail": "ocr.extract(pages=[1,2,3], lang=\"auto\")"},
               {"kind": "request", "from": "Page", "to": "API", "label": "The page asks for the finished job", "detail": "GET /v1/summaries/j_8f21"},
-              {"kind": "response", "label": "The summary comes back with per-page details", "pair": true, "result": "200 done", "detail": "200 OK\n{ \"status\": \"done\", \"pages\": [{\"n\":1,\"source\":\"ocr\"},{\"n\":2,\"source\":\"ocr\"},{\"n\":3,\"source\":\"ocr\"}] }"},
+              {"kind": "response", "label": "The summary comes back with per-page details", "pair": true, "result": "200 done", "detail": "200 OK\n{ \"status\": \"done\", \"pages\": [{\"n\":1,\"source\":\"ocr\"},{\"n\":2,\"source\":\"ocr\"},{\"n\":3,\"source\":\"ocr\"}] }", "screenshot": {"src": "media/shot-s1-desktop.webp", "caption": "Result page for the scanned report", "viewport": "Desktop 1280px"}},
               {"kind": "assertion", "label": "Pages are in order and every page was read"}
             ]
           }
@@ -68,14 +65,12 @@
           "kind": "bad",
           "title": "A password-protected file is refused politely",
           "narrative": "The user uploads report-locked.pdf, which needs a password. The page shows a clear message and the upload box stays ready. Nothing is stored and no summary job exists afterwards.",
-          "screenshots": [
-            {"src": "media/shot-s2-error.webp", "caption": "The message shown for a password-protected PDF", "viewport": "Desktop 1280px"}
-          ],
           "trace": {
             "title": "Rejected before any work starts",
             "steps": [
+              {"kind": "action", "from": "User", "to": "Page", "label": "User drops report-locked.pdf onto the upload page", "result": "file selected"},
               {"kind": "request", "from": "Page", "to": "API", "label": "The web page uploads the locked file", "detail": "POST /v1/summaries\nfile=report-locked.pdf"},
-              {"kind": "response", "label": "The API refuses it with a typed error", "pair": true, "result": "422 refused", "detail": "422 Unprocessable Entity\n{ \"error\": \"pdf_unreadable\", \"reason\": \"password_protected\" }"},
+              {"kind": "response", "label": "The API refuses it with a typed error", "pair": true, "result": "422 refused", "detail": "422 Unprocessable Entity\n{ \"error\": \"pdf_unreadable\", \"reason\": \"password_protected\" }", "screenshot": {"src": "media/shot-s2-error.webp", "caption": "The message shown for a password-protected PDF", "viewport": "Desktop 1280px"}},
               {"kind": "assertion", "label": "No job was created and no file was kept"}
             ]
           }

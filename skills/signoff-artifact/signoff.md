@@ -14,16 +14,16 @@ A sign-off page is for finished work, for the person who signs it off. It answer
 | `summary` | `goal`, `outcome` |
 | `use_cases[]` | `id` (unique), `title`, `summary`, `scenarios[]` (at least one) |
 | `scenarios[]` | `id` (unique in the use case), `kind`, `title`, `narrative`, and at least one of `screenshots[]`, `diagram`, `trace` |
-| `screenshots[]` | `src`, `caption`, `viewport` (free text such as `Desktop 1280px`, `Mobile 360px`) |
+| `screenshots[]` | `src`, `caption`, `viewport` (free text such as `Desktop 1280px`; desktop by default — omit phone/mobile screenshots unless the user asks for them) |
 | `diagram` | `src`, `caption` (an SVG flow diagram made with the `diagram-design` skill, or any allowed image) |
-| `trace` | optional `title`, `steps[]` (at least one) `{kind, label, detail?, from?, to?, result?, pair?, passed?}`. Rendered as a compact table (`#`, `From -> To`, `What` = `label`, `Result`) with `assertion` steps as pass/fail lines under it. `from`, `to` and `result` are short strings such as `Page`, `API`, `202 queued`; without them the cell falls back to the step `kind`. `pair: true` on a `response` / `output` step right after a `request` / `call` / `command` folds it into that row (its `result` fills the Result cell). `passed: false` on an `assertion` shows it as failed (default passed). `detail` is the raw payload (request, command, response, output), kept behind a collapsed "Show raw payloads" disclosure (opened when printing); `from`, `to`, `result` and `detail` are never translated |
+| `trace` | optional `title`, `steps[]` (at least one) `{kind, label, detail?, from?, to?, result?, pair?, passed?, screenshot?}`. Rendered as a single-column step-by-step E2E walkthrough (`1`, `2`, `3`...), with any step-attached `screenshot` (`{src, caption, viewport}`) shown full-width right inside that step, `assertion` steps rendered under **Verified** below the steps, and `detail` payloads behind a collapsed "Show raw payloads" disclosure (opened when printing). `from`, `to`, `result` and `detail` are never translated |
 | `deferred[]` | `item`, `reason`, optional `revisit` (what would bring it back). Also holds any non-blocking concern from the pre-sign-off lens checklist |
 | `skill_eval` | `skill_name`, `mode`, `reference`, `gate_verdict`, `arms[]` (strings or objects), `results_link`, optional `fallback_note` |
 
 ## Enums
 - `work.verdict`: `ready`, `changes-needed`, `blocked`
 - scenario `kind`: `good`, `bad`, `edge`
-- trace step `kind`: `request`, `call`, `command` (sent out), `response`, `output`, `assertion` (came back), `note`
+- trace step `kind`: `action` (user UI action), `request`, `call`, `command` (sent out), `response`, `output`, `assertion` (came back), `note`
 - `skill_eval.mode`: `new`, `update`; `gate_verdict`: `pass`, `block`
 - `inconclusive` is **not** a value anywhere. It is rejected (`inconclusive-not-allowed`).
 
@@ -48,13 +48,13 @@ A sign-off page is for finished work, for the person who signs it off. It answer
 ## Rendering
 - Two in-page tabs: `#overview`, `#usecases`.
 - Overview: hero (title, goal, outcome, verdict pill), one card per repo (summary, key areas, one quiet unit-test line), deferred items / concerns, optional skill-eval card.
-- Use cases: a side index and, per use case, every scenario with its tag (good, bad, edge), narrative, screenshots (with a viewport badge), the flow diagram and the compact step trace (with raw payloads behind a disclosure). Images are embedded (a raster is wrapped in an inline SVG; an SVG is sanitized and its ids are made unique), and every image opens in the shared zoom viewer.
+- Use cases: a sticky collapsible side index (starts collapsed for full-width visuals; both hover and click open the exact same dedicated sidebar column — hover closes on mouse-out, click pins/unpins) and, per use case, a single-column step-by-step E2E walkthrough per scenario: flow diagram expanded at the top (collapsible), numbered steps (`1`, `2`, `3`...) each carrying its own full-width desktop screenshot and collapsed raw payload disclosure, followed by **Verified** pass/fail checks (collapsed disclosures auto-expand on print). Images are embedded (a raster is wrapped in an inline SVG; an SVG is sanitized and its ids are made unique), and every image opens in the shared zoom viewer.
 - Status is a small shape plus a word (circle pass, diamond concern, square block), so colour is never the only cue.
 - `@media print` shows both tabs and expands raw trace payloads.
 - Relative links are written relative to the output folder.
 
 ## Media rules
-- **Diagrams: use the `diagram-design` skill** (`diagram-design:diagram-design` in Claude Code) for every flow, sequence or architecture diagram. Never hand-draw SVGs. Export a self-contained, sanitized SVG (viewBox, no scripts, no external references; same rule as `skills/solution-artifact/SKILL.md`), Anthropic warm palette (paper `#FAF9F5`), text at 11px or more, every arrow labelled. It must pass `validate` with no `svg-sanitized` warning.
+- **Diagrams: use the `diagram-design` skill** (`diagram-design:diagram-design` in Claude Code) for every flow, sequence or architecture diagram. Never hand-draw SVGs. Selection criteria: **flow diagram** for branching, conditions, or data transformations; **sequence diagram** for time-ordered handshakes across 3+ actors/services (async jobs, webhooks, auth, retries); **no diagram** for simple 1–2 hop cases where the step-by-step walkthrough is enough. Export a self-contained, sanitized SVG (viewBox, no scripts, no external references; same rule as `skills/solution-artifact/SKILL.md`), Anthropic warm palette (paper `#FAF9F5`), text at 11px or more, every arrow labelled. It must pass `validate` with no `svg-sanitized` warning.
 - **Screenshots: prefer `.webp`** (lossy VP8 for UI, lossless VP8L for flat captures; VP8X also accepted). It keeps the embedded base64 HTML small. `.png` and `.jpg` are still accepted.
 
 ## Thai file

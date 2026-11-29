@@ -63,8 +63,8 @@ log = logging.getLogger("signoff_sync")
 SCHEMA = "signoff/1"
 VERDICTS = ("ready", "changes-needed", "blocked")
 SCENARIO_KINDS = ("good", "bad", "edge")
-STEP_KINDS = ("request", "call", "command", "response", "output", "assertion", "note")
-OUTBOUND, INBOUND = ("request", "call", "command"), ("response", "output", "assertion")
+STEP_KINDS = ("action", "request", "call", "command", "response", "output", "assertion", "note")
+OUTBOUND, INBOUND = ("action", "request", "call", "command"), ("response", "output", "assertion")
 PAIRABLE = ("response", "output")  # may fold into the row of the outbound step just before it (`pair: true`)
 GATE_VERDICTS = ("pass", "block")
 EVAL_MODES = ("new", "update")
@@ -388,6 +388,9 @@ def check_trace(c, trace, where):
         for key in ("from", "to", "result"):
             c.get(step, key, str, swhere, required=False)
         c.get(step, "passed", bool, swhere, required=False)
+        shot = c.get(step, "screenshot", dict, swhere, required=False)
+        if shot is not None:
+            c.media(shot, f"{swhere}.screenshot", viewport=True)
         if c.get(step, "pair", bool, swhere, required=False):
             before = dict(steps).get(j - 1, {}).get("kind")
             if step.get("kind") not in PAIRABLE or before not in OUTBOUND:
@@ -533,7 +536,10 @@ def build_entries(data):
                 fields[f"{base}.diagram.caption"] = sc["diagram"].get("caption")
             trace = sc.get("trace") if isinstance(sc.get("trace"), dict) else {}
             fields[f"{base}.trace.title"] = trace.get("title")
-            fields.update({f"{base}.trace.steps.{m}.label": s.get("label") for m, s in enumerate(objects(trace.get("steps")))})
+            for m, s in enumerate(objects(trace.get("steps"))):
+                fields[f"{base}.trace.steps.{m}.label"] = s.get("label")
+                if isinstance(s.get("screenshot"), dict):
+                    fields[f"{base}.trace.steps.{m}.screenshot.caption"] = s["screenshot"].get("caption")
         entries[f"uc.{uc.get('id')}"] = collect(**fields)
     entries["deferred"] = collect(**{f"{i}.{k}": item.get(k) for i, item in enumerate(objects(data.get("deferred"))) for k in ("item", "reason", "revisit")})
     skill = data.get("skill_eval") if isinstance(data.get("skill_eval"), dict) else {}
@@ -605,9 +611,9 @@ class Signoff(_Renderer):
             w, h = loaded["width"], loaded["height"]
             svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" role="img"><title>{core.esc(caption)}</title>'
                    f'<image href="{uri}" width="{w}" height="{h}"/></svg>')
-        frame = self.part("diagram", maxw=int(min(loaded["width"], 1000)), svg=svg, expand=self.expand())
+        frame = self.part("diagram", maxw=int(min(loaded["width"], 1200)), svg=svg, expand=self.expand())
         badge = f'<span class="so-vp">{self.plain(item["viewport"])}</span>' if viewport and item.get("viewport") else ""
-        return self.part("figure", grow=int(min(loaded["width"], 1000)), basis=int(max(260, min(560, loaded["width"] * 0.44))), figure=frame, badge=badge, caption=self.tx(key, path))
+        return self.part("figure", figure=frame, badge=badge, caption=self.tx(key, path))
 
     def shots(self, items, key, prefix):
         figures = "".join(self.figure(shot, key, f"{prefix}.{k}.caption", viewport=True) for k, shot in enumerate(items))
@@ -653,8 +659,9 @@ class Signoff(_Renderer):
 
     # --- use cases
     def trace(self, trace, key, base):
-        """A compact table (#, From -> To, What, Result), the checks as pass/fail lines, and the raw payloads behind a disclosure.
-        A step with `pair: true` folds into the row above it; a step with no from/to falls back to its kind."""
+        """Split a trace into (steps_html, checks_html, raw_html):
+        numbered walkthrough steps (each with its own optional screenshot and collapsed raw payload),
+        verified checks below, and any assertion-level raw payloads."""
         rows, checks = [], []
         for m, step in enumerate(trace["steps"]):
             if step["kind"] == "assertion":
@@ -663,16 +670,28 @@ class Signoff(_Renderer):
                 rows[-1].append((m, step))
             else:
                 rows.append([(m, step)])
-        body, raw = [], []
+        body = []
         for n, group in enumerate(rows, 1):
-            result = next((s["result"] for _, s in reversed(group) if s.get("result")), "")
-            body.append(self.part("trace_row", n=n, route=self.trace_route(group[0][1]), what=self.tx(key, f"{base}.steps.{group[0][0]}.label"), result=self.plain(result)))
-            raw += [self.trace_raw_item(step, key, f"{base}.steps.{m}.label", n) for m, step in group]
+            result_val = next((s["result"] for _, s in reversed(group) if s.get("result")), "")
+            result_html = f'<span class="so-result">{self.plain(result_val)}</span>' if result_val else ""
+            step_shots = "".join(
+                self.figure(s["screenshot"], key, f"{base}.steps.{m}.screenshot.caption", viewport=True)
+                for m, s in group if s.get("screenshot")
+            )
+            step_raw = "".join(self.trace_raw_item(step, key, f"{base}.steps.{m}.label", n) for m, step in group)
+            body.append(self.part(
+                "walk_step", n=n, what=self.tx(key, f"{base}.steps.{group[0][0]}.label"),
+                route=self.trace_route(group[0][1]), result=result_html,
+                shots=f'<div class="so-shots">{step_shots}</div>' if step_shots else "",
+                raw=self.part("trace_raw", items=step_raw) if step_raw else "",
+            ))
         lines = "".join(self.part("trace_check", state="pass" if s.get("passed", True) else "fail", label=self.tx(key, f"{base}.steps.{m}.label")) for m, s in checks)
-        raw += [self.trace_raw_item(s, key, f"{base}.steps.{m}.label", None) for m, s in checks]
-        raw = "".join(raw)
-        title = f'<div class="so-trace-title">{self.tx(key, f"{base}.title")}</div>' if trace.get("title") else ""
-        return self.part("trace", title=title, rows="".join(body), checks=lines, raw=self.part("trace_raw", items=raw) if raw else "")
+        checks_html = self.part("verified", checks=lines) if lines else ""
+        check_raw = "".join(self.trace_raw_item(s, key, f"{base}.steps.{m}.label", None) for m, s in checks)
+        title = f'<span class="so-walk-title">{self.tx(key, f"{base}.title")}</span>' if trace.get("title") else ""
+        steps_html = self.part("walk", title=title, rows="".join(body)) if body else ""
+        raw_html = self.part("trace_raw", items=check_raw) if check_raw else ""
+        return steps_html, checks_html, raw_html
 
     def trace_route(self, step):
         if step.get("from") or step.get("to"):
@@ -688,18 +707,12 @@ class Signoff(_Renderer):
 
     def scenario(self, uc, j, scenario):
         key, base = f"uc.{uc['id']}", f"scenarios.{j}"
-        seen = ""
-        if scenario.get("screenshots"):
-            seen = self.part("scn_block", heading=self.ui("so_what_user_sees"), body=self.shots(scenario["screenshots"], key, f"{base}.screenshots"))
-        behind = ""
-        if scenario.get("diagram"):
-            behind += self.figure(scenario["diagram"], key, f"{base}.diagram.caption")
-        if scenario.get("trace"):
-            behind += self.trace(scenario["trace"], key, f"{base}.trace")
-        if behind:
-            behind = self.part("scn_block", heading=self.ui("so_behind"), body=behind)
+        diagram = self.part("diag_disclosure", figure=self.figure(scenario["diagram"], key, f"{base}.diagram.caption")) if scenario.get("diagram") else ""
+        steps, checks, raw_html = self.trace(scenario["trace"], key, f"{base}.trace") if scenario.get("trace") else ("", "", "")
+        shots = self.part("scn_shots", body=self.shots(scenario["screenshots"], key, f"{base}.screenshots")) if scenario.get("screenshots") else ""
+        extras = f'<div class="so-extras">{raw_html}</div>' if raw_html else ""
         return self.part("scenario", anchor=core.esc(f"scn-{uc['id']}-{scenario['id']}", quote=True), kind=scenario["kind"], kind_label=self.ui("so_kind_" + scenario["kind"]),
-                         title=self.tx(key, f"{base}.title"), narrative=self.tx(key, f"{base}.narrative"), seen=seen, behind=behind)
+                         title=self.tx(key, f"{base}.title"), narrative=self.tx(key, f"{base}.narrative"), diagram=diagram, steps=steps, shots=shots, checks=checks, extras=extras)
 
     def use_cases(self):
         ucs = self.data["use_cases"]

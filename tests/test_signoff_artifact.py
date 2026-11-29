@@ -190,7 +190,7 @@ class ValidateTests(TmpCase):
 
 class MediaTests(TmpCase):
     def set_shot(self, data, src):
-        data["use_cases"][0]["scenarios"][0]["screenshots"][0]["src"] = src
+        data["use_cases"][0]["scenarios"][0]["trace"]["steps"][5]["screenshot"]["src"] = src
         return data
 
     def test_unsafe_media_paths_are_rejected_and_nothing_is_rendered(self):
@@ -225,8 +225,8 @@ class MediaTests(TmpCase):
 
     def test_screenshots_need_a_caption_and_a_viewport(self):
         data = load()
-        del data["use_cases"][0]["scenarios"][0]["screenshots"][0]["viewport"]
-        del data["use_cases"][0]["scenarios"][0]["screenshots"][1]["caption"]
+        del data["use_cases"][0]["scenarios"][0]["trace"]["steps"][5]["screenshot"]["viewport"]
+        del data["use_cases"][0]["scenarios"][1]["trace"]["steps"][2]["screenshot"]["caption"]
         self.assertEqual(self.tmp_codes(data, "error").count("missing-field"), 2)
 
     def test_header_readers_find_the_size_of_every_raster_type(self):
@@ -397,17 +397,22 @@ class RenderTests(TmpCase):
         page = self.render(load())
         cases = page.split('id="view-usecases"')[1]
         self.assertIn('class="side"', cases)
+        self.assertIn('class="split so-split side-collapsed"', cases)
+        self.assertIn('data-side-toggle aria-expanded="false"', cases)
+        self.assertIn("Hide index", cases)
         for uc in ("uc-UC1", "uc-UC2"):
             self.assertIn(f'id="{uc}"', cases)
         self.assertEqual(len(re.findall(r'class="card so-scn ', cases)), 6)
         for kind in ("good", "bad", "edge"):
             self.assertIn(f'so-tag {kind}', cases)
-        self.assertEqual(cases.count('<table class="so-trace-table">'), 6)
-        self.assertIn("Mobile 360px", cases)
+        self.assertEqual(cases.count('<ol class="so-walk-list">'), 6)
+        self.assertNotIn("Mobile 360px", cases)
         self.assertIn("Desktop 1280px", cases)
         self.assertIn("pdf-summary run mixed.pdf --json", cases)
-        self.assertIn("What the user sees", cases)
-        self.assertIn("What happened behind the scenes", cases)
+        self.assertIn("Steps", cases)
+        self.assertIn("Verified", cases)
+        self.assertIn("Show flow diagram", cases)
+        self.assertIn("Show raw payloads", cases)
 
     def test_screenshots_are_embedded_and_zoomable(self):
         page = self.render(load())
@@ -426,44 +431,58 @@ class RenderTests(TmpCase):
 
     @staticmethod
     def trace_block(page, index=0):
-        return page.split('<div class="so-trace">')[index + 1].split('<div class="so-trace">')[0]
+        return page.split('<div class="so-walk">')[index + 1].split("</article>")[0]
 
     @staticmethod
     def en(markup):
         return re.findall(r'data-l="en">(.*?)</', markup)
 
-    def test_trace_is_a_compact_table_with_the_check_below_it(self):
-        block = self.trace_block(self.render(load()))
-        self.assertEqual([self.en(h)[0] for h in re.findall(r"<th>(.*?)</th>", block)], ["#", "From \u2192 To", "What", "Result"])
-        rows = re.findall(r'<tr><td class="so-n">(\d+)</td><td class="so-route">(.*?)</td><td>.*?</td><td class="so-result">(.*?)</td></tr>', block)
-        self.assertEqual(rows, [("1", "Page &rarr; API", "202 queued"), ("2", "Worker &rarr; OCR", "ok"), ("3", "Page &rarr; API", "200 done")])
-        self.assertLess(block.index("</table>"), block.index('class="so-check pass"'), "the check is a line under the table, not a row")
-        self.assertEqual(block.count("so-check pass"), 1)
-        self.assertNotIn("so-step", block)
+    def test_walkthrough_steps_attach_screenshots_and_verified_checks_below(self):
+        page = self.render(load())
+        scn = page.split('id="scn-UC1-s1"')[1].split("</article>")[0]
+        self.assertIn('<details class="so-diag" open>', scn)
+        self.assertLess(scn.index('<details class="so-diag" open>'), scn.index('<div class="so-walk">'), "flow diagram sits expanded at the top above steps")
+        block = self.trace_block(page)
+        steps = re.findall(r'<span class="so-walk-n">(\d+)</span>.*?<span class="so-route">(.*?)</span><span class="so-result">(.*?)</span>', block, re.S)
+        self.assertEqual(steps, [
+            ("1", "User &rarr; Page", "file selected"),
+            ("2", "Page &rarr; API", "202 queued"),
+            ("3", "Worker &rarr; OCR", "ok"),
+            ("4", "Page &rarr; API", "200 done"),
+        ])
+        self.assertLess(block.index("data:image/webp;base64,"), block.index('class="so-verified"'), "step screenshot sits inside its step above Verified")
+        self.assertEqual(block.count('class="so-check pass"'), 1)
 
     def test_trace_has_thai_headers_and_labels_for_the_language_toggle(self):
         block = self.trace_block(self.render(load()))
-        self.assertIn('data-l="th">\u0e17\u0e33\u0e2d\u0e30\u0e44\u0e23<', block)
+        self.assertIn('data-l="th">\u0e02\u0e31\u0e49\u0e19\u0e15\u0e2d\u0e19<', block)
+        self.assertIn('data-l="th">\u0e15\u0e23\u0e27\u0e08\u0e2a\u0e2d\u0e1a\u0e41\u0e25\u0e49\u0e27<', block)
         self.assertIn('data-l="th">\u0e41\u0e2a\u0e14\u0e07\u0e02\u0e49\u0e2d\u0e21\u0e39\u0e25\u0e14\u0e34\u0e1a<', block)
 
-    def test_raw_payloads_sit_in_a_collapsed_disclosure(self):
+    def test_raw_payloads_sit_inside_each_step_as_collapsed_disclosures(self):
         block = self.trace_block(self.render(load()))
-        self.assertRegex(block, r'<details class="so-raw"><summary>')
-        self.assertNotIn("so-raw\" open", block)
-        raw = block.split('<details class="so-raw">')[1]
-        self.assertIn("202 Accepted", raw)
-        self.assertIn("POST /v1/summaries", raw)
-        self.assertEqual(len(re.findall(r'class="so-raw-item"', raw)), 5, "one payload per step that has one")
-        self.assertNotIn("202 Accepted", block.split('<details class="so-raw">')[0], "payloads are not in the table")
+        step_items = re.findall(r'<li class="so-walk-step">(.*?)</li>', block, re.S)
+        self.assertEqual(len(step_items), 4)
+        self.assertNotIn('<details class="so-raw">', step_items[0], "user action without payload has no disclosure")
+        for item in step_items[1:]:
+            self.assertRegex(item, r'<details class="so-raw"><summary>')
+            self.assertNotIn('so-raw" open', item)
+        self.assertIn("POST /v1/summaries", step_items[1].split('<details class="so-raw">')[1])
+        self.assertIn("202 Accepted", step_items[1].split('<details class="so-raw">')[1])
+        self.assertNotIn("202 Accepted", step_items[1].split('<details class="so-raw">')[0], "payloads stay inside the disclosure")
+        self.assertEqual(len(re.findall(r'class="so-raw-item"', block)), 5, "one payload per step that has one")
 
-    def test_print_opens_the_disclosure_and_a_narrow_screen_scrolls_the_table(self):
+    def test_print_opens_disclosures_and_js_toggles_side_index(self):
         js = (SKILL / "templates" / "signoff.js").read_text(encoding="utf-8")
+        self.assertIn("data-side-toggle", js)
+        self.assertIn("side-collapsed", js)
         self.assertIn('"beforeprint"', js)
         self.assertIn("details.so-raw", js)
+        self.assertIn("details.so-diag", js)
         self.assertIn('"afterprint"', js)
         css = (SKILL / "templates" / "signoff.css").read_text(encoding="utf-8")
-        self.assertRegex(css, r"\.so-trace-scroll \{[^}]*overflow-x: auto")
-        self.assertRegex(css, r"\.so-trace-table \{[^}]*min-width: \d+px")
+        self.assertIn(".so-split.side-collapsed", css)
+        self.assertIn("overscroll-behavior: contain", css)
         for old in (".so-steps", ".so-step ", ".so-step-label", ".so-kind"):
             self.assertNotIn(old, css, f"old trace style left behind: {old}")
 
@@ -475,33 +494,34 @@ class RenderTests(TmpCase):
                     for key in ("from", "to", "result", "pair", "passed"):
                         step.pop(key, None)
         self.assertEqual(self.tmp_codes(data, "error"), [])
-        block = self.trace_block(self.render(data))
-        rows = re.findall(r'<tr><td class="so-n">(\d+)</td><td class="so-route">(.*?)</td>', block)
-        self.assertEqual(len(rows), 5, "one row per step, the check is a line")
+        page = self.render(data)
+        block = self.trace_block(page)
+        rows = re.findall(r'<span class="so-walk-n">(\d+)</span>.*?<span class="so-route">(.*?)</span>', block, re.S)
+        self.assertEqual(len(rows), 6, "one step per non-assertion item, the check is in Verified")
         self.assertIn('<span class="so-dir out">', rows[0][1])
-        self.assertIn('<span class="so-dir in">', rows[1][1])
-        self.assertIn("so-check pass", block)
+        self.assertIn('<span class="so-dir in">', rows[2][1])
+        self.assertIn("so-check pass", page)
 
     def test_pair_folds_a_response_into_the_row_above(self):
         data = load()
         steps = data["use_cases"][0]["scenarios"][0]["trace"]["steps"]
-        steps[1].pop("pair")
+        steps[2].pop("pair")
         block = self.trace_block(self.render(data))
-        self.assertEqual(len(re.findall(r'<td class="so-n">', block)), 4)
+        self.assertEqual(len(re.findall(r'<span class="so-walk-n">', block)), 5)
 
     def test_pair_is_only_valid_on_a_response_after_an_outbound_step(self):
-        for index, pair_step in ((0, {"pair": True}), (5, {"pair": True}), (2, {"pair": True})):
+        for index, pair_step in ((0, {"pair": True}), (6, {"pair": True}), (3, {"pair": True})):
             data = load()
             data["use_cases"][0]["scenarios"][0]["trace"]["steps"][index].update(pair_step)
             self.assertIn("bad-pair", self.tmp_codes(data, "error"), index)
 
     def test_failed_check_and_bad_field_types(self):
         data = load()
-        data["use_cases"][0]["scenarios"][0]["trace"]["steps"][5]["passed"] = False
+        data["use_cases"][0]["scenarios"][0]["trace"]["steps"][6]["passed"] = False
         self.assertIn('class="so-check fail"', self.render(data))
         for key, value in (("from", 3), ("result", ""), ("passed", "yes"), ("pair", "yes"), ("pair", None)):
             data = load()
-            data["use_cases"][0]["scenarios"][0]["trace"]["steps"][1][key] = value
+            data["use_cases"][0]["scenarios"][0]["trace"]["steps"][2][key] = value
             self.assertIn("bad-shape", self.tmp_codes(data, "error"), key)
 
     def test_route_result_and_payloads_are_escaped(self):
@@ -544,10 +564,10 @@ class RenderTests(TmpCase):
         data["use_cases"][0]["id"] = evil
         data["use_cases"][0]["title"] = evil
         scenario["narrative"] = evil
-        scenario["screenshots"][0]["caption"] = evil
-        scenario["screenshots"][0]["viewport"] = evil
+        scenario["trace"]["steps"][5]["screenshot"]["caption"] = evil
+        scenario["trace"]["steps"][5]["screenshot"]["viewport"] = evil
         scenario["diagram"]["caption"] = evil
-        scenario["trace"]["steps"][0]["detail"] = evil
+        scenario["trace"]["steps"][1]["detail"] = evil
         scenario["trace"]["steps"][0]["label"] = evil
         data["deferred"][0]["item"] = evil
         data["skill_eval"]["arms"] = [evil, {"k": evil}]
@@ -566,9 +586,10 @@ class RenderTests(TmpCase):
         page = self.render(load())
         self.assertIn("@media print", page)
         self.assertIn("break-inside: avoid", page)
-        self.assertEqual(page.count("<details"), page.count('<details class="so-raw">'))  # the only collapsed thing is the raw payloads...
+        self.assertEqual(page.count("<details"), page.count('<details class="so-raw">') + page.count('<details class="so-diag" open>'))
         self.assertIn('"beforeprint"', page)  # ...and print opens them
         self.assertIn("details.so-raw", page)
+        self.assertIn("details.so-diag", page)
         self.assertRegex(page, r"@media print \{[^@]*\.so-page \.tab-section:not\(\.active\) \{ display: flex; \}")
 
 

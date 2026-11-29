@@ -55,13 +55,19 @@
 </section>
 <!--/part-->
 <!--part:figure-->
-<div class="so-fig" style="flex:{{grow}} 1 {{basis}}px">{{figure}}<p class="so-cap">{{badge}}{{caption}}</p></div>
+<div class="so-fig">{{figure}}<p class="so-cap">{{badge}}{{caption}}</p></div>
 <!--/part-->
 <!--part:uc_layout-->
-<div class="split">
-  <aside class="side">
-    <span class="lbl">{{ui:so_uc_index}}</span>{{side}}
-  </aside>
+<div class="split so-split side-collapsed">
+  <div class="so-side-wrap">
+    <button type="button" class="so-idx-toggle" data-side-toggle aria-expanded="false">
+      <span class="so-idx-hide"><span class="so-desk-ico" aria-hidden="true">&laquo;</span><span class="so-mob-ico" aria-hidden="true">&times;</span> {{ui:so_hide_index}}</span>
+      <span class="so-idx-show"><span class="so-desk-ico" aria-hidden="true">&raquo;</span><span class="so-mob-ico" aria-hidden="true">&#9776;</span> {{ui:so_uc_index}}</span>
+    </button>
+    <aside class="side">
+      <span class="lbl">{{ui:so_uc_index}}</span>{{side}}
+    </aside>
+  </div>
   <div class="main-col">{{ucs}}</div>
 </div>
 <!--/part-->
@@ -82,21 +88,41 @@
 <article class="card so-scn {{kind}}" id="{{anchor}}">
   <header><span class="so-tag {{kind}}">{{kind_label}}</span><h3>{{title}}</h3></header>
   <p class="so-body">{{narrative}}</p>
-  {{seen}}
-  {{behind}}
+  {{diagram}}
+  {{steps}}
+  {{shots}}
+  {{checks}}
+  {{extras}}
 </article>
 <!--/part-->
-<!--part:scn_block-->
-<div class="so-block"><div class="so-lbl">{{heading}}</div>{{body}}</div>
+<!--part:walk-->
+<div class="so-walk">
+  <div class="so-walk-head"><span class="so-lbl">{{ui:so_e2e_steps}}</span>{{title}}</div>
+  <ol class="so-walk-list">{{rows}}</ol>
+</div>
 <!--/part-->
-<!--part:trace-->
-<div class="so-trace">{{title}}<div class="so-trace-scroll" tabindex="0"><table class="so-trace-table"><thead><tr><th>{{ui:so_trace_n}}</th><th>{{ui:so_trace_route}}</th><th>{{ui:so_trace_what}}</th><th>{{ui:so_trace_result}}</th></tr></thead><tbody>{{rows}}</tbody></table></div>{{checks}}{{raw}}</div>
+<!--part:walk_step-->
+<li class="so-walk-step">
+  <div class="so-walk-row">
+    <span class="so-walk-n">{{n}}</span>
+    <div class="so-walk-what">{{what}}</div>
+    <div class="so-walk-meta"><span class="so-route">{{route}}</span>{{result}}</div>
+  </div>
+  {{shots}}
+  {{raw}}
+</li>
 <!--/part-->
-<!--part:trace_row-->
-<tr><td class="so-n">{{n}}</td><td class="so-route">{{route}}</td><td>{{what}}</td><td class="so-result">{{result}}</td></tr>
+<!--part:scn_shots-->
+<div class="so-scn-shots"><div class="so-lbl">{{ui:so_visual_evidence}}</div>{{body}}</div>
+<!--/part-->
+<!--part:verified-->
+<div class="so-verified"><div class="so-lbl">{{ui:so_verified}}</div>{{checks}}</div>
 <!--/part-->
 <!--part:trace_check-->
 <p class="so-check {{state}}"><span class="so-check-mark" aria-hidden="true"></span>{{label}}</p>
+<!--/part-->
+<!--part:diag_disclosure-->
+<details class="so-diag" open><summary>{{ui:so_diag_show}}</summary><div class="so-diag-body">{{figure}}</div></details>
 <!--/part-->
 <!--part:trace_raw-->
 <details class="so-raw"><summary>{{ui:so_raw_show}}</summary>{{items}}</details>

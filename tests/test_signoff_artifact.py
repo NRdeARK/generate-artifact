@@ -337,7 +337,8 @@ class RenderTests(TmpCase):
         self.assertIn('data-l="th"', page)
         self.assertIn("สรุป PDF: หน้าสแกน", page)
         self.assertIn("ยูนิตเทสต์ผ่านทั้งหมด (35/35)", page)
-        self.assertTrue((self.tmp / "fonts").is_dir())
+        self.assertFalse((self.tmp / "fonts").exists())
+        self.assertIn("data:font/woff2;base64,", page)
 
     def test_output_flag_and_dry_run(self):
         path = self.write(load())
@@ -428,6 +429,17 @@ class RenderTests(TmpCase):
         self.assertNotIn('id="arrow"', page)
         self.assertRegex(page, r'marker-end="url\(#m\d+-flow-uc\d-arrow(-acc)?\)"')
         self.assertNotIn('fill="#m', page)  # colours are not references
+
+    def test_local_render_inlines_fonts_and_creates_no_fonts_dir(self):
+        out_dir = self.tmp / "out-local"
+        out = out_dir / "signoff.html"
+        code, stderr = run("render", str(SAMPLE / "signoff.json"), "-o", str(out), "--fonts", "local")
+        self.assertEqual(code, 0, stderr)
+        self.assertEqual([p.name for p in out_dir.iterdir()], ["signoff.html"])
+        self.assertFalse((out_dir / "fonts").exists())
+        text = out.read_text(encoding="utf-8")
+        self.assertIn("data:font/woff2;base64,", text)
+        self.assertNotIn('url("fonts/', text)
 
     @staticmethod
     def trace_block(page, index=0):

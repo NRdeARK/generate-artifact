@@ -44,8 +44,8 @@ def _import_core():
 
 core = _import_core()
 if core is not None:
-    from artifact_core import (DataError, Finding, SVG_TAGS, copy_fonts, load_theme, md_lite, read_json,  # noqa: F401
-                               sanitize_svg, source_hash, theme_font_files, th_usable, DEFAULT_THEME, FONT_MODES)
+    from artifact_core import (DataError, Finding, SVG_TAGS, check_theme_refs, inline_fonts, load_theme, md_lite,  # noqa: F401
+                               read_json, sanitize_svg, source_hash, th_usable, DEFAULT_THEME, FONT_MODES)
     _Renderer = core.Renderer
 else:
     class DataError(Exception):
@@ -985,8 +985,6 @@ def git_log(root, ident=None, limit=20):
 REF_TAB = [(r"UC-\d+", "tab4"), (r"D\d+", "tab2"), (r"C\d+", "tab3"), (r"CMP-.+", "tab5")]
 
 
-
-
 def split_bullets(text):
     """(prose_lines, bullet_lines) of a small Markdown block."""
     lines = text.split("\n")
@@ -1459,7 +1457,6 @@ def cmd_render(args):
     else:
         target.parent.mkdir(exist_ok=True)
         target.write_text(page, encoding="utf-8")
-        copy_fonts(site.font_files, target.parent)
         log.info("wrote  %s (%d bytes, sections: %s)", target, size, ", ".join(site.present))
     summary.succeeded += 1
     summary.report("render")
@@ -1503,7 +1500,6 @@ def export_pdf_for(project, args, lang, summary):
         return True
     out_dir.mkdir(exist_ok=True)
     html_path.write_text(document, encoding="utf-8")
-    copy_fonts(site.font_files, out_dir)
     log.info("wrote  %s", html_path)
     summary.succeeded += 1
     browser = find_browser()
@@ -1571,7 +1567,7 @@ def build_parser():
             cmd.add_argument("--no-open", action="store_true", help="only print the URI; do not start a browser")
         if name in ("render", "export-pdf"):
             cmd.add_argument("--theme", default=DEFAULT_THEME, help="theme name in themes/ or path to a .css file (default anthropic)")
-            cmd.add_argument("--fonts", choices=FONT_MODES, default="local", help="local: copy woff2 files to build/fonts/ (default); google: load from Google Fonts (claude-ai adapter)")
+            cmd.add_argument("--fonts", choices=FONT_MODES, default="local", help="local: inline the woff2 fonts into the one HTML file (default); google: load from Google Fonts (claude-ai adapter)")
             cmd.add_argument("--dry-run", action="store_true", help="log what would be written; write nothing")
         if name == "export-pdf":
             cmd.add_argument("--lang", choices=("en", "th", "both"), default="en", help="PDF language: en (default), th, or both (two files, artifact-en.pdf and artifact-th.pdf)")

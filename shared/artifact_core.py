@@ -8,12 +8,12 @@ template renderer (including the standalone single-page shell). Skills locate th
 Assets live next to this file: themes/ (anthropic.css + fonts/), templates/ (_standalone.html, _parts.html,
 base.css, base.js) and i18n/ (en.json, th.json).
 """
+import base64
 import hashlib
 import html
 import json
 import logging
 import re
-import shutil
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from pathlib import Path
@@ -166,10 +166,10 @@ CSS_REF = re.compile(r"""url\(\s*["']?([^"')\s]+)["']?\s*\)|@import\s+["']([^"']
 REMOTE_FONT_HOSTS = ("fonts.googleapis.com", "fonts.gstatic.com")
 
 
-def theme_font_files(css, theme_dir):
-    """Check every url()/@import in a theme and return the local font files it uses.
+def check_theme_refs(css, theme_dir):
+    """Check every url()/@import in a theme.
     Allowed: fonts/<file>.woff2 that exists directly inside <theme_dir>/fonts, or an https Google Fonts URL. Anything else is an error."""
-    fonts_dir, files = (Path(theme_dir) / "fonts").resolve(), []
+    fonts_dir = (Path(theme_dir) / "fonts").resolve()
     for match in CSS_REF.finditer(css):
         ref = match.group(1) or match.group(2)
         if ref.startswith("https://") and urlparse(ref).hostname in REMOTE_FONT_HOSTS:
@@ -180,15 +180,25 @@ def theme_font_files(css, theme_dir):
                             f"or an https URL on {' / '.join(REMOTE_FONT_HOSTS)}.")
         if not target.is_file():
             raise DataError(f"theme font {target} not found (referenced as {ref!r}). Add the woff2 file or remove the @font-face.")
-        files.append(target)
-    return files
+
+
+def inline_fonts(css, theme_dir):
+    """Replace every local font reference with a data: URI, so the page needs no file beside it."""
+    theme_dir = Path(theme_dir)
+    def inline(match):
+        ref = match.group(1) or match.group(2)
+        if ref.startswith("https://"):
+            return match.group(0)
+        data = base64.b64encode((theme_dir / ref).read_bytes()).decode("ascii")
+        return match.group(0).replace(ref, f"data:font/woff2;base64,{data}")
+    return CSS_REF.sub(inline, css)
 
 
 def load_theme(name, fonts="local"):
-    """(css, font_files) for a theme: a path to a .css file, or the name of a file in shared/themes/.
+    """CSS for a theme: a path to a .css file, or the name of a file in shared/themes/.
     A custom .css REPLACES the selected stylesheet; it is never merged with the default theme.
     The theme keeps one `fonts:google` block (Google Fonts import) and one `fonts:local` block (@font-face on fonts/*.woff2);
-    only the block for `fonts` stays. font_files are the local files the page needs next to it (empty for google).
+    only the block for `fonts` stays, and any local font it refers to is inlined.
     An unknown theme raises DataError (callers exit 2)."""
     if fonts not in FONT_MODES:
         raise DataError(f"fonts mode '{fonts}' is not one of {', '.join(FONT_MODES)}.")
@@ -199,19 +209,9 @@ def load_theme(name, fonts="local"):
         available = ", ".join(sorted(p.stem for p in THEMES.glob("*.css")))
         raise DataError(f"theme '{name}' not found. Available: {available}. Or pass the path to a .css file.")
     css = path.read_text(encoding="utf-8")
-    theme_font_files(css, path.parent)  # reject bad references whichever mode is used
+    check_theme_refs(css, path.parent)  # reject bad references whichever mode is used
     css = FONT_BLOCK.sub(lambda m: m.group(0) if m.group(1) == fonts else "", css)
-    return css, theme_font_files(css, path.parent)
-
-
-def copy_fonts(files, build_dir, dry_run=False):
-    """Put the theme's local font files in build/fonts/ so a relative url(fonts/x.woff2) resolves."""
-    build_dir = Path(build_dir)
-    for font in files:
-        log.info("%s %s", "would copy" if dry_run else "copy ", build_dir / "fonts" / font.name)
-        if not dry_run:
-            (build_dir / "fonts").mkdir(parents=True, exist_ok=True)
-            shutil.copy2(font, build_dir / "fonts" / font.name)
+    return inline_fonts(css, path.parent)
 
 
 # --------------------------------------------------------------------------- text in both languages
@@ -320,7 +320,7 @@ class Renderer:
         ensure()
         self.template_dirs = [Path(d) for d in template_dirs] + [TEMPLATES]
         self.lang = lang
-        self.theme_css, self.font_files = load_theme(theme, fonts)
+        self.theme_css = load_theme(theme, fonts)
         self.ui_en = read_json(I18N / "en.json")
         self.ui_th = read_json(I18N / "th.json")
         self.entries, self.th_text = {}, {}

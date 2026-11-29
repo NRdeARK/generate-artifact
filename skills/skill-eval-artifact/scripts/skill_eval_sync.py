@@ -640,8 +640,6 @@ def cmd_render(args):
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(page, encoding="utf-8")
         log.info("wrote %s (%d bytes)", out, len(page.encode("utf-8")))
-    if args.fonts == "local":
-        core.copy_fonts(site.font_files, out.resolve().parent, dry_run=args.dry_run)
     log.info("render: 1 page, %s", datetime_now())
     return 0
 
@@ -676,7 +674,7 @@ def build_parser():
         if name == "render":
             cmd.add_argument("-o", "--output", help="output HTML (default: <stem>.html next to the input)")
             cmd.add_argument("--theme", default=DEFAULT_THEME, help="theme name in shared/themes/ or path to a .css file (default anthropic)")
-            cmd.add_argument("--fonts", choices=FONT_MODES, default="local", help="local: copy woff2 files next to the page (default); google: load from Google Fonts")
+            cmd.add_argument("--fonts", choices=FONT_MODES, default="local", help="local: inline the woff2 fonts into the one HTML file (default); google: load from Google Fonts")
             cmd.add_argument("--dry-run", action="store_true", help="log what would be written; write nothing")
     return parser
 

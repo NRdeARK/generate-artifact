@@ -261,6 +261,18 @@ class RenderTests(unittest.TestCase):
     def test_notes_card_is_rendered(self):
         self.assertIn("OCR step is skipped when the task text is long", self.page)
 
+    def test_local_render_inlines_fonts_and_creates_no_fonts_dir(self):
+        with Workspace() as ws:
+            out_dir = ws.root / "out-local"
+            out = out_dir / "skill-eval.html"
+            code, _stdout, stderr = run("render", str(ws.json), "-o", str(out), "--fonts", "local")
+            self.assertEqual(code, 0, stderr)
+            self.assertEqual([p.name for p in out_dir.iterdir()], ["skill-eval.html"])
+            self.assertFalse((out_dir / "fonts").exists())
+            text = out.read_text(encoding="utf-8")
+            self.assertIn("data:font/woff2;base64,", text)
+            self.assertNotIn('url("fonts/', text)
+
     def test_empty_notes_omits_notes_card(self):
         d = sample()
         d["notes"] = []

@@ -44,7 +44,7 @@ def _import_core():
 
 core = _import_core()
 if core is not None:
-    from artifact_core import DataError, Finding, DEFAULT_THEME, FONT_MODES, copy_fonts, source_hash  # noqa: F401
+    from artifact_core import DataError, Finding, DEFAULT_THEME, FONT_MODES, source_hash  # noqa: F401
     _Renderer = core.Renderer
 else:
     class DataError(Exception):
@@ -810,12 +810,9 @@ def cmd_render(args):
     size = len(page.encode("utf-8"))
     if args.dry_run:
         log.info("would write %s (%d bytes, %d media embedded)", target, size, site.media_count)
-        for font in site.font_files:
-            log.info("would copy %s", target.parent / "fonts" / font.name)
     else:
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(page, encoding="utf-8")
-        copy_fonts(site.font_files, target.parent)
         log.info("wrote  %s (%d bytes, %d media embedded)", target, size, site.media_count)
     summary.succeeded += 1
     summary.report("render")
@@ -846,7 +843,7 @@ def build_parser():
         if name == "render":
             cmd.add_argument("-o", "--output", help="output HTML path (default: <stem>.html next to the input)")
             cmd.add_argument("--theme", default=DEFAULT_THEME, help="theme name in shared/themes/ or path to a .css file (default anthropic)")
-            cmd.add_argument("--fonts", choices=FONT_MODES, default="local", help="local: copy woff2 files to fonts/ next to the page (default); google: load from Google Fonts")
+            cmd.add_argument("--fonts", choices=FONT_MODES, default="local", help="local: inline the woff2 fonts into the one HTML file (default); google: load from Google Fonts")
             cmd.add_argument("--dry-run", action="store_true", help="log what would be written; write nothing")
     return parser
 

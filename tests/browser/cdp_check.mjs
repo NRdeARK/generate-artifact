@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Real-browser checks over the Chrome DevTools Protocol (no npm packages; Node 22+ has a global WebSocket).
-//   node cdp_check.mjs --browser <edge-or-chrome.exe> --pages <dir with index.html> --shots <screenshot dir>
+//   node cdp_check.mjs --browser <edge-or-chrome.exe> --pages <dir with index.html> --shots <screenshot dir> [--standalone <dir with signoff.html, skill-eval.html>]
 // Prints one line: RESULT:{"<check>": {"ok": true|false, "detail": "..."}, ..., "_shots": [paths]}
 import { spawn } from "node:child_process";
 import fs from "node:fs";
@@ -9,8 +9,8 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 const args = Object.fromEntries(process.argv.slice(2).reduce((acc, v, i, all) => (v.startsWith("--") ? [...acc, [v.slice(2), all[i + 1]]] : acc), []));
-const { browser, pages, shots } = args;
-if (!browser || !pages || !shots) { console.error("usage: --browser <exe> --pages <dir> --shots <dir>"); process.exit(2); }
+const { browser, pages, shots, standalone } = args;
+if (!browser || !pages || !shots) { console.error("usage: --browser <exe> --pages <dir> --shots <dir> [--standalone <dir>]"); process.exit(2); }
 fs.mkdirSync(shots, { recursive: true });
 
 const PAGES = ["intent", "tab1", "tab2", "tab3", "tab4", "tab5"];
@@ -113,6 +113,19 @@ async function goto(page, { lang } = {}) {
   await ev("document.fonts.ready.then(() => true)");
   await frames();
   await sleep(300);
+}
+
+async function gotoFile(filePath, { hash = "", lang } = {}) {
+  const blank = waitEvent("Page.loadEventFired");
+  await send("Page.navigate", { url: "about:blank" });
+  await blank;
+  const loaded = waitEvent("Page.loadEventFired");
+  await send("Page.navigate", { url: pathToFileURL(filePath).href + hash });
+  await loaded;
+  if (lang) await ev(`document.documentElement.lang = ${JSON.stringify(lang)}`);
+  await ev("document.fonts.ready.then(() => true)");
+  await frames();
+  await sleep(250);
 }
 
 async function screenshot(name, selector = null) {
@@ -627,6 +640,160 @@ async function main() {
     await screenshot(`thai-${kind}-tab4-touchpoints`, ".uc .grid3");
     await goto("tab5", { lang: "th" });
     await screenshot(`thai-${kind}-tab5-full`);
+  }
+
+  // ============================================================ (4) Standalone pages (optional --standalone <dir>)
+  if (standalone) {
+    const viewports = [
+      { label: "360", kind: "phone", size: { width: 360, height: 800 } },
+      { label: "390", kind: "phone", size: PHONE },
+      { label: "desktop", kind: "desktop", size: DESKTOP },
+    ];
+    const signoffFile = path.join(standalone, "signoff.html");
+    if (fs.existsSync(signoffFile)) {
+      for (const vp of viewports) {
+        await emulate(vp.kind, vp.size);
+        for (const tab of ["overview", "usecases"]) {
+          await gotoFile(signoffFile, { hash: `#${tab}` });
+          const o = await ev(overflowJs());
+          record(`standalone.signoff.overflow_${vp.label}.${tab}`, (vp.kind === "phone" ? o.sw === o.vw : o.sw <= o.vw) && o.bad.length === 0,
+            `scrollWidth ${o.sw} vs ${o.vw}; offenders: ${o.bad.join(" | ") || "none"}`);
+        }
+      }
+      // 390px phone: hamburger toggle (0px content shift), details toggle, EN <-> TH toggle
+      await emulate("phone", PHONE);
+      await gotoFile(signoffFile, { hash: "#usecases" });
+      await screenshot("standalone-signoff-phone390");
+      const soMob = await ev(`(() => {
+        const btn = document.querySelector(".so-idx-toggle");
+        const side = document.querySelector(".so-side-wrap > .side");
+        const main = document.querySelector(".so-split .main-col");
+        const r0 = main.getBoundingClientRect();
+        const vis = getComputedStyle(btn).display !== "none";
+        const initClosed = getComputedStyle(side).display === "none";
+        btn.click();
+        const r1 = main.getBoundingClientRect();
+        const opened = side.getBoundingClientRect().height > 20;
+        const shift = Math.abs(r1.left - r0.left) + Math.abs(r1.width - r0.width);
+        side.querySelector("a").click();
+        const closed = getComputedStyle(side).display === "none";
+        return { vis, initClosed, opened, shift, closed };
+      })()`);
+      record("standalone.signoff.phone_hamburger", soMob.vis && soMob.initClosed && soMob.opened && soMob.shift < 1 && soMob.closed, JSON.stringify(soMob));
+
+      const soDet = await ev(`(() => {
+        const diag = document.querySelector("details.so-diag");
+        const raw = document.querySelector("details.so-raw");
+        const diagOpen = !!(diag && diag.open);
+        const rawInitClosed = !!(raw && !raw.open);
+        if (raw) raw.querySelector("summary").click();
+        const rawOpened = !!(raw && raw.open);
+        return { diagOpen, rawInitClosed, rawOpened };
+      })()`);
+      record("standalone.signoff.details_toggle", soDet.diagOpen && soDet.rawInitClosed && soDet.rawOpened, JSON.stringify(soDet));
+
+      await ev(`document.querySelector('[data-set-lang="th"]').click()`);
+      await sleep(150);
+      const soTh = await ev(`(() => ({ lang: document.documentElement.lang, text: document.body.innerText }))()`);
+      const soThOv = await ev(overflowJs());
+      await ev(`document.querySelector('[data-set-lang="en"]').click()`);
+      await sleep(100);
+      const soEnLang = await ev(`document.documentElement.lang`);
+      record("standalone.signoff.lang_toggle", soTh.lang === "th" && soEnLang === "en" && /สรุป PDF/.test(soTh.text) && /ขั้นตอน/.test(soTh.text) && soThOv.sw === soThOv.vw && soThOv.bad.length === 0,
+        `th=${soTh.lang} en=${soEnLang} sw=${soThOv.sw}/${soThOv.vw}`);
+
+      // Desktop: index pin/unpin toggle + screenshot
+      await emulate("desktop");
+      await gotoFile(signoffFile, { hash: "#usecases" });
+      await screenshot("standalone-signoff-desktop");
+      const soDesk = await ev(`(() => {
+        const btn = document.querySelector(".so-idx-toggle");
+        const init = btn.getAttribute("aria-expanded");
+        btn.click();
+        const pinned = btn.getAttribute("aria-expanded");
+        btn.click();
+        const unpinned = btn.getAttribute("aria-expanded");
+        return { init, pinned, unpinned };
+      })()`);
+      record("standalone.signoff.desktop_index_toggle", soDesk.init === "false" && soDesk.pinned === "true" && soDesk.unpinned === "false", JSON.stringify(soDesk));
+    }
+
+    const skillEvalFile = path.join(standalone, "skill-eval.html");
+    if (fs.existsSync(skillEvalFile)) {
+      for (const vp of viewports) {
+        await emulate(vp.kind, vp.size);
+        await gotoFile(skillEvalFile);
+        const o = await ev(overflowJs());
+        record(`standalone.skill_eval.overflow_${vp.label}`, (vp.kind === "phone" ? o.sw === o.vw : o.sw <= o.vw) && o.bad.length === 0,
+          `scrollWidth ${o.sw} vs ${o.vw}; offenders: ${o.bad.join(" | ") || "none"}`);
+      }
+      // 390px phone: table_set flip/cards toggle, hamburger toggle (0px shift), details toggle, EN <-> TH toggle
+      await emulate("phone", PHONE);
+      await gotoFile(skillEvalFile);
+      await screenshot("standalone-skill-eval-phone390");
+      const seTbl = await ev(`(() => {
+        const flipBtn = document.querySelector('.view-toggle [data-table-view="flip"]');
+        const cardsBtn = document.querySelector('.view-toggle [data-table-view="cards"]');
+        if (!flipBtn || !cardsBtn) return { ok: false, reason: "missing toggle buttons" };
+        const initFlip = flipBtn.getAttribute("aria-pressed") === "true" && getComputedStyle(document.querySelector(".tbl-flip")).display !== "none";
+        cardsBtn.click();
+        const cardsShown = cardsBtn.getAttribute("aria-pressed") === "true" && getComputedStyle(document.querySelector(".item-cards")).display !== "none";
+        flipBtn.click();
+        const backFlip = flipBtn.getAttribute("aria-pressed") === "true";
+        return { ok: initFlip && cardsShown && backFlip, initFlip, cardsShown, backFlip };
+      })()`);
+      const seCardsOv = await ev(overflowJs());
+      record("standalone.skill_eval.table_toggle", seTbl.ok && seCardsOv.sw === seCardsOv.vw && seCardsOv.bad.length === 0, JSON.stringify({ ...seTbl, sw: seCardsOv.sw, vw: seCardsOv.vw }));
+
+      const seMob = await ev(`(() => {
+        const btn = document.querySelector(".se-idx-toggle");
+        const side = document.querySelector(".se-side-wrap > .side");
+        const main = document.querySelector(".se-split .main-col");
+        const r0 = main.getBoundingClientRect();
+        const vis = getComputedStyle(btn).display !== "none";
+        const initClosed = getComputedStyle(side).display === "none";
+        btn.click();
+        const r1 = main.getBoundingClientRect();
+        const opened = side.getBoundingClientRect().height > 20;
+        const shift = Math.abs(r1.left - r0.left) + Math.abs(r1.width - r0.width);
+        side.querySelector("a").click();
+        const closed = getComputedStyle(side).display === "none";
+        return { vis, initClosed, opened, shift, closed };
+      })()`);
+      record("standalone.skill_eval.phone_hamburger", seMob.vis && seMob.initClosed && seMob.opened && seMob.shift < 1 && seMob.closed, JSON.stringify(seMob));
+
+      const seDet = await ev(`(() => {
+        const passRun = document.querySelector("details.se-run:not([open])");
+        const tool = document.querySelector("details.se-tool:not([open])");
+        const hadClosed = !!(passRun && tool);
+        if (passRun) passRun.querySelector("summary").click();
+        if (tool) tool.querySelector("summary").click();
+        return { hadClosed, runOpened: !!(passRun && passRun.open), toolOpened: !!(tool && tool.open) };
+      })()`);
+      record("standalone.skill_eval.details_toggle", seDet.hadClosed && seDet.runOpened && seDet.toolOpened, JSON.stringify(seDet));
+
+      await ev(`document.querySelector('[data-set-lang="th"]').click()`);
+      await sleep(150);
+      const seTh = await ev(`(() => ({ lang: document.documentElement.lang, text: document.body.innerText }))()`);
+      const seThOv = await ev(overflowJs());
+      await ev(`document.querySelector('[data-set-lang="en"]').click()`);
+      await sleep(100);
+      const seEnLang = await ev(`document.documentElement.lang`);
+      record("standalone.skill_eval.lang_toggle", seTh.lang === "th" && seEnLang === "en" && /ผลทดสอบสกิล/.test(seTh.text) && /บทสนทนา/.test(seTh.text) && /ผลตรวจ/.test(seTh.text) && seThOv.sw === seThOv.vw && seThOv.bad.length === 0,
+        `th=${seTh.lang} en=${seEnLang} sw=${seThOv.sw}/${seThOv.vw}`);
+
+      // Desktop: tables stay normal tables + screenshot
+      await emulate("desktop");
+      await gotoFile(skillEvalFile);
+      await screenshot("standalone-skill-eval-desktop");
+      const seDesk = await ev(`(() => ({
+        flip: getComputedStyle(document.querySelector(".tbl-flip")).display,
+        toggle: getComputedStyle(document.querySelector(".view-toggle")).display,
+        cards: getComputedStyle(document.querySelector(".item-cards")).display,
+        cells: document.querySelectorAll(".tbl-normal td").length,
+      }))()`);
+      record("standalone.skill_eval.desktop_tables", seDesk.flip === "none" && seDesk.toggle === "none" && seDesk.cards === "none" && seDesk.cells > 0, JSON.stringify(seDesk));
+    }
   }
 }
 

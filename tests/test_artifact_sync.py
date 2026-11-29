@@ -1690,9 +1690,19 @@ class BrowserCdpTests(unittest.TestCase):
         artifact = cls.tmp / "artifact"
         shutil.copytree(FIXTURE, artifact, ignore=shutil.ignore_patterns("build"))
         run("render", str(artifact))
+        standalone = cls.tmp / "standalone"
+        standalone.mkdir()
+        for script_rel, fixture_rel, out_name in (
+            ("skills/signoff-artifact/scripts/signoff_sync.py", "skills/signoff-artifact/examples/sample-signoff/signoff.json", "signoff.html"),
+            ("skills/skill-eval-artifact/scripts/skill_eval_sync.py", "skills/skill-eval-artifact/examples/sample-skill-eval/skill-eval.json", "skill-eval.html"),
+        ):
+            rendered = subprocess.run([sys.executable, str(REPO / script_rel), "render", str(REPO / fixture_rel), "-o", str(standalone / out_name)],
+                                      capture_output=True, text=True, encoding="utf-8", timeout=60)
+            if rendered.returncode != 0:
+                raise AssertionError(f"failed to render standalone {out_name}: {rendered.stderr[-500:]}")
         shots = Path(os.environ.get("CDP_SHOTS_DIR") or cls.tmp / "shots")
         script = REPO / "tests" / "browser" / "cdp_check.mjs"
-        done = subprocess.run(["node", str(script), "--browser", sync.find_browser(), "--pages", str(artifact / "build"), "--shots", str(shots)],
+        done = subprocess.run(["node", str(script), "--browser", sync.find_browser(), "--pages", str(artifact / "build"), "--shots", str(shots), "--standalone", str(standalone)],
                               capture_output=True, text=True, encoding="utf-8", timeout=300)
         line = next((ln for ln in reversed(done.stdout.splitlines()) if ln.startswith("RESULT:")), None)
         if line is None:
@@ -1730,6 +1740,12 @@ class BrowserCdpTests(unittest.TestCase):
 
     def test_thai_glyphs_render_and_nothing_overflows(self):
         self.assert_group("thai.", 2 + 12)
+
+    def test_standalone_signoff_page_checks(self):
+        self.assert_group("standalone.signoff.", 6 + 4)  # overflow (360/390/desktop x 2 tabs) + hamburger + details + lang + desktop index
+
+    def test_standalone_skill_eval_page_checks(self):
+        self.assert_group("standalone.skill_eval.", 3 + 5)  # overflow (360/390/desktop) + table toggle + hamburger + details + lang + desktop tables
 
     def test_screenshots_were_saved(self):
         self.assertGreaterEqual(len(self.shots), 15)

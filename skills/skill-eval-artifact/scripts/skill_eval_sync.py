@@ -1,0 +1,696 @@
+#!/usr/bin/env python3
+"""skill_eval_sync: validate and render a `skill-eval/2` result (written by dev-flow's skill-eval.py) as one standalone HTML page.
+
+Stdlib only. Never touches the network. Contract: dev-flow/docs/skill-eval-contract.md.
+
+    skill_eval_sync.py validate  <skill-eval.json> [--strict]
+    skill_eval_sync.py render    <skill-eval.json> [-o OUT.html] [--theme NAME|FILE.css] [--fonts local|google] [--dry-run]
+    skill_eval_sync.py i18n-diff <skill-eval.json>        (compares with the sibling <stem>.th.json)
+
+Exit codes: 0 ok, 1 validation errors (or warnings with --strict), 2 unreadable data or missing shared/.
+"""
+import argparse
+import json
+import logging
+import re
+import sys
+from pathlib import Path
+
+if sys.version_info < (3, 9):
+    sys.exit("skill_eval_sync needs Python 3.9 or newer. Run it with a newer interpreter.")
+
+SKILL_DIR = Path(__file__).resolve().parent.parent  # resolve() first, so a symlinked skill still finds the real plugin
+TEMPLATES = SKILL_DIR / "templates"
+SHARED_DIR = SKILL_DIR.parent.parent / "shared"
+
+
+def _import_core():
+    """The plugin-root shared core, or None when shared/ is missing (main() then exits 2 with a clear message)."""
+    if not (SHARED_DIR / "artifact_core.py").is_file():
+        return None
+    if str(SHARED_DIR) not in sys.path:
+        sys.path.insert(0, str(SHARED_DIR))
+    import artifact_core
+    return artifact_core
+
+
+core = _import_core()
+if core is not None:
+    from artifact_core import (DataError, Finding, DEFAULT_THEME, FONT_MODES, esc,  # noqa: F401
+                               read_json, resolve_rel_path, source_hash, th_usable)
+    _Renderer = core.Renderer
+else:
+    class DataError(Exception):
+        """A data file or shared asset is unreadable or invalid. The message says what to fix."""
+
+    class _MissingCore:
+        def __getattr__(self, name):
+            raise DataError(f"shared/ is missing: expected {SHARED_DIR / 'artifact_core.py'}. "
+                            "Reinstall the generate-artifact plugin; shared/ must sit next to skills/.")
+
+    core, _Renderer = _MissingCore(), object
+    DEFAULT_THEME, FONT_MODES = "anthropic", ("local", "google")
+
+log = logging.getLogger("skill_eval_sync")
+
+SCHEMA = "skill-eval/2"
+MODES = ("new", "update")
+DEFAULT_REFERENCE = {"new": "none", "update": "old"}
+VARIANTS = ("full", "short", "thai_typo")
+RUN_NUMBER = {"full": 1, "short": 2, "thai_typo": 3}
+CELLS = ("pass", "fail", "error", "missing")
+VERDICTS = ("pass", "block", "inconclusive")
+BLOCKED_BY = ("variant_failed",)
+RUN_STATUSES = ("graded", "error")
+CELL_CHIP = {"pass": "st-pass", "fail": "st-block", "error": "st-concern", "missing": "st-inconclusive"}
+VERDICT_CHIP = {"pass": "st-pass", "block": "st-block", "inconclusive": "st-inconclusive"}
+
+
+# --------------------------------------------------------------------------- loading
+
+def load_result(path):
+    path = Path(path)
+    if not path.is_file():
+        raise DataError(f"{path} does not exist. Pass the skill-eval.json that dev-flow's skill-eval.py wrote into the eval workspace.")
+    return read_json(path)
+
+
+def th_path(path):
+    path = Path(path)
+    return path.with_name(f"{path.stem}.th.json")
+
+
+def load_th(path):
+    """Sibling <stem>.th.json as {key: {source_hash, text}}, or {} when absent."""
+    return read_json(th_path(path))
+
+
+def _s(value):
+    return value if isinstance(value, str) else ""
+
+
+def _list(value):
+    return value if isinstance(value, list) else []
+
+
+def _dict(value):
+    return value if isinstance(value, dict) else {}
+
+
+def entries_of(data):
+    """Translatable English text as {key: {path: english}}. Run errors, grader evidence and paths stay as written."""
+    out = {}
+    if _s(data.get("goal")).strip():
+        out["goal"] = {"goal": data["goal"]}
+    if _s(data.get("reference_reason")).strip():
+        out["reference_reason"] = {"text": data["reference_reason"]}
+    for arm in _list(data.get("arms")):
+        if isinstance(arm, dict) and _s(arm.get("arm")) and _s(arm.get("label")).strip():
+            out[f"arm.{arm['arm']}"] = {"label": arm["label"]}
+    for case in _list(data.get("evals")):
+        if isinstance(case, dict) and _s(case.get("behavior")).strip():
+            out[f"eval.{case.get('id')}"] = {"behavior": case["behavior"]}
+    reasons = {str(i): r for i, r in enumerate(_list(_dict(data.get("gate")).get("reasons"))) if isinstance(r, str) and r.strip()}
+    if reasons:
+        out["gate"] = reasons
+    notes = {str(i): n for i, n in enumerate(_list(data.get("notes"))) if isinstance(n, str) and n.strip()}
+    if notes:
+        out["notes"] = notes
+    return out
+
+
+def th_status(data, th):
+    return core.i18n_diff(entries_of(data), th)
+
+
+# --------------------------------------------------------------------------- validation
+
+def validate_result(data, root, th=None, th_exists=True):
+    """Findings for a skill-eval/2 dict. `root` is the eval workspace (the folder holding skill-eval.json)."""
+    out = []
+
+    def err(code, where, msg):
+        out.append(Finding("error", code, where, msg))
+
+    def warn(code, where, msg):
+        out.append(Finding("warning", code, where, msg))
+
+    if data.get("schema") != SCHEMA:
+        err("schema", "schema", f"expected '{SCHEMA}', found {data.get('schema')!r}. Re-run dev-flow's skill-eval.py or fix the id.")
+    for key in ("generated_at", "goal"):
+        if not _s(data.get(key)).strip():
+            err("missing-field", key, f"'{key}' must be a non-empty string.")
+
+    skill = _dict(data.get("skill"))
+    mode = skill.get("mode")
+    if not _s(skill.get("name")).strip():
+        err("missing-field", "skill.name", "'skill.name' must be a non-empty string.")
+    if mode not in MODES:
+        err("skill-mode", "skill.mode", f"must be one of {', '.join(MODES)}, found {mode!r}.")
+
+    reference = data.get("reference")
+    if reference not in ("none", "old"):
+        err("reference", "reference", f"must be 'none' or 'old', found {reference!r}.")
+    elif mode in MODES and reference != DEFAULT_REFERENCE[mode] and not _s(data.get("reference_reason")).strip():
+        err("reference-reason", "reference_reason",
+            f"reference '{reference}' differs from the default '{DEFAULT_REFERENCE[mode]}' for mode '{mode}'. Add a one-line reference_reason.")
+    reason = data.get("reference_reason")
+    if reason is not None and not isinstance(reason, str):
+        err("reference-reason", "reference_reason", "must be a string or null.")
+
+    models = _dict(data.get("models"))
+    for key in ("runner", "grader"):
+        if not _s(models.get(key)).strip():
+            err("missing-field", f"models.{key}", f"'models.{key}' must be a non-empty string.")
+
+    for key in ("arms", "evals", "runs"):  # containers must be lists of objects; never silently drop a bad entry
+        value = data.get(key)
+        if not isinstance(value, list) or not all(isinstance(item, dict) for item in value):
+            err("shape", key, f"'{key}' must be a list of objects, found {type(value).__name__}"
+                + (" with a non-object entry" if isinstance(value, list) else "") + ".")
+
+    # arms: exactly the reference arm, then new
+    raw_arms = _list(data.get("arms"))
+    arms = [a for a in raw_arms if isinstance(a, dict)]
+    arm_names = [a.get("arm") if isinstance(a, dict) else None for a in raw_arms]
+    arm_names = [n if isinstance(n, str) else repr(n) for n in arm_names]  # hashable, so they can key dicts safely
+    if reference in ("none", "old") and arm_names != [reference, "new"]:
+        err("arm-order", "arms", f"arms must be exactly [{reference!r}, 'new'] in that order, found {arm_names!r}.")
+    for i, arm in enumerate(arms):
+        where = f"arms[{i}]"
+        for key in ("graded_runs", "errored_runs", "variants_passed", "variants_total"):
+            if not isinstance(arm.get(key), int) or isinstance(arm.get(key), bool) or arm[key] < 0:
+                err("arm-field", f"{where}.{key}", f"'{key}' must be a non-negative integer.")
+        for key in ("pass_rate", "time_seconds", "tokens"):
+            if not isinstance(arm.get(key), dict):
+                err("arm-field", f"{where}.{key}", f"'{key}' must be an object with mean, stddev, min, max.")
+        if not _s(arm.get("label")).strip():
+            err("arm-field", f"{where}.label", "'label' must be a non-empty string.")
+
+    # cases
+    cases = [c for c in _list(data.get("evals")) if isinstance(c, dict)]
+    if not cases:
+        err("evals", "evals", "needs at least one case.")
+    ids = [c.get("id") for c in cases]
+    if not all(isinstance(i, int) and not isinstance(i, bool) for i in ids):
+        err("evals", "evals", f"case ids must be integers, found {ids!r}.")
+        ids = [i if isinstance(i, int) and not isinstance(i, bool) else repr(i) for i in ids]
+    if len(set(ids)) != len(ids):
+        err("evals", "evals", f"case ids must be unique, found {ids!r}.")
+    for case in cases:
+        where = f"evals[{case.get('id')}]"
+        if not _s(case.get("behavior")).strip():
+            err("missing-field", f"{where}.behavior", "'behavior' must be a non-empty string.")
+        cell_map = _dict(case.get("variants"))
+        for variant in VARIANTS:
+            row = _dict(cell_map.get(variant))
+            for arm_name in arm_names:
+                if row.get(arm_name) not in CELLS:
+                    err("variant-cell", f"{where}.variants.{variant}.{arm_name}",
+                        f"must be one of {', '.join(CELLS)}, found {row.get(arm_name)!r}.")
+    if mode == "update" and cases and not any(c.get("regression") is True for c in cases):
+        warn("regression-case", "evals", "mode 'update' needs at least one regression case.")
+
+    # gate: shown as supplied, never recomputed
+    gate = _dict(data.get("gate"))
+    verdict = gate.get("verdict")
+    if verdict not in VERDICTS:
+        err("gate-verdict", "gate.verdict", f"must be one of {', '.join(VERDICTS)}, found {verdict!r}.")
+    blocked_by = gate.get("blocked_by")
+    if not isinstance(blocked_by, list) or not all(isinstance(b, str) for b in blocked_by):
+        err("gate-field", "gate.blocked_by", "must be a list of strings.")
+    else:
+        for item in blocked_by:
+            if item not in BLOCKED_BY:
+                warn("gate-blocked-by", "gate.blocked_by", f"unknown value {item!r}; the contract allows {', '.join(BLOCKED_BY)}.")
+    if not isinstance(gate.get("reasons"), list) or not all(isinstance(r, str) for r in gate.get("reasons", [])):
+        err("gate-field", "gate.reasons", "must be a list of strings.")
+    if verdict == "pass":
+        bad = [f"eval {c.get('id')} {v}" for c in cases for v in VARIANTS if _dict(_dict(c.get("variants")).get(v)).get("new") != "pass"]
+        if bad:
+            warn("gate-inconsistent", "gate.verdict", f"verdict is 'pass' but the new arm does not pass: {', '.join(bad)}.")
+
+    # runs
+    runs = [r for r in _list(data.get("runs")) if isinstance(r, dict)]
+    errored = {}
+    for i, run in enumerate(runs):
+        where = f"runs[{i}]"
+        if run.get("eval_id") not in ids:
+            err("run-ref", f"{where}.eval_id", f"unknown case id {run.get('eval_id')!r}.")
+        if run.get("arm") not in arm_names:
+            err("run-ref", f"{where}.arm", f"arm {run.get('arm')!r} is not in arms[].")
+        if run.get("variant") not in VARIANTS:
+            err("run-ref", f"{where}.variant", f"must be one of {', '.join(VARIANTS)}, found {run.get('variant')!r}.")
+        elif run.get("run") != RUN_NUMBER[run["variant"]]:
+            err("run-ref", f"{where}.run", f"variant '{run['variant']}' is run {RUN_NUMBER[run['variant']]}, found {run.get('run')!r}.")
+        if run.get("status") not in RUN_STATUSES:
+            err("run-status", f"{where}.status", f"must be one of {', '.join(RUN_STATUSES)}, found {run.get('status')!r}.")
+        is_error = run.get("status") == "error" or run.get("error") is not None
+        if is_error:
+            errored[str(run.get("arm"))] = errored.get(str(run.get("arm")), 0) + 1
+            if not _s(run.get("error")).strip():
+                warn("run-error", f"{where}.error", "an errored run should say why in 'error'.")
+        for key in ("transcript", "grading"):
+            value = run.get(key)
+            if value is not None and resolve_rel_path(root, value) is None:
+                err("path-unsafe", f"{where}.{key}", f"{value!r} is not a safe path inside the workspace "
+                    "(no '..', absolute paths, backslashes, URL schemes or symlinks that leave it). It is never linked or read.")
+    for arm in arms:
+        if isinstance(arm.get("errored_runs"), int) and arm["errored_runs"] != errored.get(str(arm.get("arm")), 0):
+            warn("errored-count", f"arms[{arm.get('arm')}].errored_runs",
+                 f"arm says {arm['errored_runs']} errored run(s) but runs[] has {errored.get(str(arm.get('arm')), 0)}.")
+
+    # Thai
+    if not th_exists:
+        warn("th-missing-file", "i18n", f"no {th_path(root / 'skill-eval.json').name}: the Thai view falls back to English.")
+    elif th is not None:
+        for key, status, _text in th_status(data, th):
+            warn(f"th-{status}", f"i18n.{key}", f"Thai is {status}. Run i18n-diff and update the .th.json.")
+    return out
+
+
+class Summary:
+    def __init__(self):
+        self.errors = self.warnings = 0
+
+    def add(self, findings):
+        for f in findings:
+            log.log(logging.ERROR if f.severity == "error" else logging.WARNING, "%s", f)
+            self.errors += f.severity == "error"
+            self.warnings += f.severity == "warning"
+
+
+def check(path, strict):
+    """(data, findings, exit_code)"""
+    data = load_result(path)
+    root = Path(path).resolve().parent
+    exists = th_path(path).is_file()
+    findings = validate_result(data, root, load_th(path) if exists else None, th_exists=exists)
+    summary = Summary()
+    summary.add(findings)
+    failed = summary.errors or (strict and summary.warnings)
+    log.info("validate: %d error(s), %d warning(s)%s", summary.errors, summary.warnings, " (strict)" if strict else "")
+    return data, findings, (1 if failed else 0)
+
+
+# --------------------------------------------------------------------------- run files: transcript.md and grading.json
+
+LONG_CHARS, LONG_LINES, SNIPPET = 400, 8, 100  # longer chat text is collapsed behind its first line
+SECTION = re.compile(r"^## (Prompt|Assistant|Final result|Tool call: .+|Tool result)[ \t]*$")
+FENCE_OPEN = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
+
+
+def read_workspace_file(root, rel):
+    """(text, notice) for a file named by a run. notice is None, 'absent', 'unsafe' or 'unreadable:<reason>'.
+    Never raises, and never reads outside the workspace: a bad file cannot stop the page."""
+    if rel is None:
+        return None, "absent"
+    path = resolve_rel_path(root, rel)
+    if path is None:
+        return None, "unsafe"
+    if not path.is_file():
+        return None, "absent"
+    try:
+        return path.read_text(encoding="utf-8"), None
+    except (OSError, ValueError) as exc:  # UnicodeDecodeError is a ValueError
+        return None, f"unreadable:{type(exc).__name__}: {exc}"[:200]
+
+
+def read_grading(root, run):
+    """([(text, passed, evidence, turn)], notice). turn is the optional 1-based chat turn an assertion belongs to, else None."""
+    text, notice = read_workspace_file(root, run.get("grading"))
+    if notice:
+        return [], notice
+    try:
+        expectations = json.loads(text)["expectations"]
+        if not isinstance(expectations, list):
+            raise ValueError("'expectations' is not a list")
+    except (ValueError, KeyError, TypeError) as exc:
+        return [], f"unreadable:{type(exc).__name__}: {exc}"[:200]
+    items = []
+    for e in expectations:
+        if isinstance(e, dict):
+            turn = e.get("turn") if isinstance(e.get("turn"), int) and not isinstance(e.get("turn"), bool) else None
+            items.append((str(e.get("text", "")), e.get("passed") is True, str(e.get("evidence", "")), turn))
+    return items, None
+
+
+def _unfence(body):
+    lines = body.split("\n")
+    if lines and lines[0].startswith("```"):
+        lines = lines[1:]
+        if lines and lines[-1].strip() == "```":
+            lines = lines[:-1]
+    return "\n".join(lines)
+
+
+def parse_transcript(text):
+    """Chat turns from a dev-flow transcript.md: [{'role': 'user'|'assistant', 'text'} | {'role': 'tool', 'name', 'args', 'result'}].
+    A tool call takes the Tool result that follows it; a Final result that repeats the last assistant turn is dropped.
+    Section headings inside fenced code blocks are ignored so read files cannot forge turns.
+    Raises ValueError when the file has no recognisable section."""
+    sections, fence = [], None
+    for line in text.replace("\r\n", "\n").split("\n"):
+        if fence is not None:
+            ch, width = fence
+            if re.match(rf"^ {{0,3}}{re.escape(ch)}{{{width},}}[ \t]*$", line):
+                fence = None
+            if sections:
+                sections[-1][1].append(line)
+            continue
+        m_sec = SECTION.match(line)
+        if m_sec:
+            sections.append((m_sec.group(1), []))
+            continue
+        m_fence = FENCE_OPEN.match(line)
+        if m_fence and not (m_fence.group(1)[0] == "`" and "`" in m_fence.group(2)):
+            fence = (m_fence.group(1)[0], len(m_fence.group(1)))
+        if sections:
+            sections[-1][1].append(line)
+    if not sections:
+        raise ValueError("no '## Prompt', '## Assistant' or '## Tool call' section found")
+    turns, final = [], None
+    for head, lines in sections:
+        body = "\n".join(lines).strip()
+        if head == "Prompt":
+            turns.append({"role": "user", "text": body})
+        elif head == "Assistant":
+            turns.append({"role": "assistant", "text": body})
+        elif head == "Final result":
+            final = body
+        elif head.startswith("Tool call: "):
+            turns.append({"role": "tool", "name": head[len("Tool call: "):].strip(), "args": _unfence(body), "result": None})
+        elif turns and turns[-1]["role"] == "tool" and turns[-1]["result"] is None:
+            turns[-1]["result"] = _unfence(body)
+        else:
+            turns.append({"role": "tool", "name": "", "args": "", "result": _unfence(body)})
+    last = next((t for t in reversed(turns) if t["role"] == "assistant"), None)
+    if final and not (last and last["text"] == final):
+        turns.append({"role": "assistant", "text": final})
+    return turns
+
+
+def short_args(args):
+    """One line for a tool call: `key=value, ...` for a JSON object, else the text itself, cut at 100 characters."""
+    try:
+        data = json.loads(args)
+    except ValueError:
+        data = None
+    if isinstance(data, dict):
+        args = ", ".join(f"{k}={v if isinstance(v, str) else json.dumps(v, ensure_ascii=False)}" for k, v in data.items())
+    args = " ".join(args.split())
+    return args if len(args) <= SNIPPET else args[:SNIPPET - 3] + "..."
+
+
+# --------------------------------------------------------------------------- rendering
+
+def fmt_pct(stat):
+    mean = _dict(stat).get("mean")
+    sd = _dict(stat).get("stddev")
+    if not isinstance(mean, (int, float)):
+        return "–"
+    return f"{mean * 100:.0f}%" + (f" (±{sd * 100:.0f})" if isinstance(sd, (int, float)) else "")
+
+
+def fmt_num(stat, unit="", digits=1):
+    mean = _dict(stat).get("mean")
+    if not isinstance(mean, (int, float)):
+        return "–"
+    return f"{mean:,.{digits}f}{unit}"
+
+
+class SkillEvalSite(_Renderer):
+    def __init__(self, data, th, root, theme=DEFAULT_THEME, fonts="local"):
+        super().__init__(template_dirs=(TEMPLATES,), theme=theme, fonts=fonts)
+        self.data, self.root = data, Path(root)
+        self.entries, self.th_text = entries_of(data), th
+        self.arms = [a for a in _list(data.get("arms")) if isinstance(a, dict)]
+        self.cases = [c for c in _list(data.get("evals")) if isinstance(c, dict)]
+        self.runs = [r for r in _list(data.get("runs")) if isinstance(r, dict)]
+
+    # --- small pieces
+    def chip(self, css, label_key, extra=""):
+        return f'<span class="badge {css}{extra}">{self.ui(label_key)}</span>'
+
+    def cell_chip(self, state):
+        return self.chip(CELL_CHIP.get(state, "st-inconclusive"), f"se_cell_{state if state in CELLS else 'missing'}")
+
+    def arm_label(self, arm):
+        return self.tx(f"arm.{arm.get('arm')}", "label") or esc(_s(arm.get("label")))
+
+    def notice(self, kind, rel, absent_key, bad_key, quiet_absent=False):
+        """A short muted line for a transcript or grading file that cannot be shown; nothing when there is nothing to show."""
+        if rel is None or kind is None or (kind == "absent" and quiet_absent):
+            return ""
+        if kind == "absent":
+            text = self.ui(absent_key)
+        elif kind == "unsafe":
+            text = self.ui("se_unsafe_path")
+        else:
+            text = self.ui_fmt(bad_key, reason=kind.split(":", 1)[1].replace("{", "(").replace("}", ")"))
+        return f'<p class="muted">{text}</p>'
+
+    def text_block(self, text):
+        """Chat text, escaped and kept as written; a long one sits behind its first line."""
+        text = text.strip()
+        if len(text) <= LONG_CHARS and text.count("\n") < LONG_LINES:
+            return f'<div class="se-text">{esc(text)}</div>'
+        snippet = " ".join(text.split("\n", 1)[0].split())[:SNIPPET]
+        return self.part("long", snippet=esc(snippet), body=esc(text))
+
+    # --- header and gate: one block
+    def head_card(self):
+        d, skill, gate = self.data, _dict(self.data.get("skill")), _dict(self.data.get("gate"))
+        mode = skill.get("mode") if skill.get("mode") in MODES else "update"
+        reference = d.get("reference") if d.get("reference") in ("none", "old") else "none"
+        reason = self.tx("reference_reason", "text") if _s(d.get("reference_reason")).strip() else ""
+        models = _dict(d.get("models"))
+        verdict = gate.get("verdict") if gate.get("verdict") in VERDICTS else "inconclusive"
+        blocked = "".join(f"<li>{self.ui('se_blocked_' + b) if b in BLOCKED_BY else esc(_s(b))}</li>" for b in _list(gate.get("blocked_by")))
+        reasons = "".join(f"<li>{self.tx('gate', str(i), fmt=esc) or esc(_s(r))}</li>" for i, r in enumerate(_list(gate.get("reasons"))))
+        return self.part("head", verdict=verdict, chip=VERDICT_CHIP[verdict], label=self.ui(f"se_verdict_{verdict}"),
+                         name=esc(_s(skill.get("name"))), mode=self.chip("", f"se_mode_{mode}"), goal=self.tx("goal", "goal", block=True),
+                         reference=self.ui(f"se_ref_{reference}"), reason=self.part("reason", reason=reason) if reason else "",
+                         runner=esc(_s(models.get("runner"))), grader=esc(_s(models.get("grader"))), generated=esc(_s(d.get("generated_at"))),
+                         blocked=self.part("gate_list", title=self.ui("se_blocked_by"), items=blocked) if blocked else "",
+                         reasons=self.part("gate_list", title=self.ui("se_reasons"), items=reasons) if reasons else "")
+
+    # --- results: arms, matrix, errored runs
+    def errored_runs(self):
+        bad = [r for r in self.runs if r.get("status") == "error" or r.get("error") is not None]
+        if not bad:
+            return ""
+        arm_label = {a.get("arm"): self.arm_label(a) for a in self.arms}
+        rows = "".join(self.part("error_row", case=esc(str(r.get("eval_id"))), arm=arm_label.get(r.get("arm"), esc(_s(r.get("arm")))),
+                                 variant=self.ui(f"se_var_{r['variant']}") if r.get("variant") in VARIANTS else esc(_s(r.get("variant"))),
+                                 error=esc(_s(r.get("error")) or "–")) for r in bad)
+        return self.part("errored", count=len(bad), rows=rows)
+
+    def arms_table(self):
+        columns = ["se_col_arm", "se_col_variants", "se_col_graded", "se_col_errored", "se_col_pass_rate", "se_col_time", "se_col_tokens"]
+        rows = []
+        for arm in self.arms:
+            errored = arm.get("errored_runs") if isinstance(arm.get("errored_runs"), int) else 0
+            err_html = f'<span class="badge st-concern">{errored}</span>' if errored else "0"
+            vals = [("se_col_variants", f"{arm.get('variants_passed', '–')}/{arm.get('variants_total', '–')}"),
+                    ("se_col_graded", esc(str(arm.get("graded_runs", "–")))), ("se_col_errored", err_html),
+                    ("se_col_pass_rate", esc(fmt_pct(arm.get("pass_rate")))), ("se_col_time", esc(fmt_num(arm.get("time_seconds"), "s"))),
+                    ("se_col_tokens", esc(fmt_num(arm.get("tokens"), "", 0)))]
+            label = self.arm_label(arm)
+            rows.append({"cells": [label] + [v for _, v in vals], "title": label, "badge": esc(f"{arm.get('variants_passed', '–')}/{arm.get('variants_total', '–')}"),
+                         "body": [(k, v) for k, v in vals[1:]], "flip": [(k, v) for k, v in vals]})
+        return self.table_set("se-arms", columns, rows)
+
+    def matrix(self):
+        names = [a.get("arm") for a in self.arms]
+        columns = ["se_col_case", "se_var_full", "se_var_short", "se_var_thai_typo"]
+        rows = []
+        for case in self.cases:
+            behavior = self.tx(f"eval.{case.get('id')}", "behavior") or esc(_s(case.get("behavior")))
+            meta = self.chip("st-concern", "se_regression") if case.get("regression") else ""
+            cell_map = _dict(case.get("variants"))
+
+            def pair(variant):
+                row = _dict(cell_map.get(variant))
+                return '<div class="se-pairs">' + "".join(f'<span class="se-pair"><span class="se-arm">{esc(_s(n))}</span>{self.cell_chip(row.get(n))}</span>' for n in names) + "</div>"
+
+            head = f'<strong>#{esc(str(case.get("id")))}</strong> {behavior}'
+            rows.append({"cells": [(head + (" " + meta if meta else ""), "se-case")] + [pair(v) for v in VARIANTS], "title": f"#{esc(str(case.get('id')))}",
+                         "meta": meta, "badge": "", "body": [(None, behavior)] + [(f"se_var_{v}", pair(v)) for v in VARIANTS],
+                         "flip": [(f"se_var_{v}", pair(v)) for v in VARIANTS]})
+        return self.table_set("se-matrix", columns, rows)
+
+    def results_card(self):
+        return self.part("results", arms=self.arms_table(), matrix=self.matrix(), errored=self.errored_runs())
+
+    # --- cases: each run as a conversation with its grading
+    def chat_turn(self, turn):
+        if turn["role"] == "tool":
+            result = self.part("tool_result", result=esc(turn["result"])) if turn["result"] else ""
+            return self.part("tool", name=esc(turn["name"] or "?"), args=esc(short_args(turn["args"])), full=esc(turn["args"]), result=result)
+        return self.part("msg", role=turn["role"], who=self.ui(f"se_chat_{turn['role']}"), body=self.text_block(turn["text"]))
+
+    def grade_item(self, item):
+        text, passed, evidence, _turn = item
+        return self.part("grade_item", chip=self.cell_chip("pass" if passed else "fail"), text=esc(text), reason=self.text_block(evidence) if evidence.strip() else "")
+
+    def chat(self, turns, items):
+        """Render the conversation panel and a separate grading panel below it (turn-attached assertions stay under their turn)."""
+        by_turn = {}
+        for item in items:
+            by_turn.setdefault(item[3] if isinstance(item[3], int) and 1 <= item[3] <= len(turns) else None, []).append(item)
+        chat_parts = []
+        for n, turn in enumerate(turns, 1):
+            chat_parts.append(self.chat_turn(turn))
+            chat_parts += [self.grade_item(i) for i in by_turn.get(n, [])]
+        chat_html = self.part("chat", turns="".join(chat_parts)) if chat_parts else ""
+        grade_html = self.part("grade_block", title=self.ui("se_grading"), items="".join(self.grade_item(i) for i in by_turn[None])) if by_turn.get(None) else ""
+        return chat_html + grade_html
+
+    def run_item(self, run):
+        items, g_notice = read_grading(self.root, run)
+        is_error = run.get("status") == "error" or run.get("error") is not None
+        text, t_notice = read_workspace_file(self.root, run.get("transcript"))
+        turns = []
+        if text is not None:
+            try:
+                turns = parse_transcript(text)
+            except ValueError as exc:
+                t_notice = f"unreadable:{type(exc).__name__}: {exc}"
+        variant = run.get("variant")
+        state = "error" if is_error else None
+        if state is None:
+            total, passed = run.get("total"), run.get("passed")
+            state = "pass" if isinstance(total, int) and total > 0 and passed == total else "fail"
+        detail = f'<p class="se-err"><strong>{self.ui("se_error_label")}:</strong> {esc(_s(run.get("error")) or "–")}</p>' if is_error else ""
+        detail += self.notice(t_notice, run.get("transcript"), "se_no_transcript", "se_bad_transcript", quiet_absent=is_error)
+        detail += self.notice(g_notice, run.get("grading"), "se_no_grading", "se_bad_grading")
+        score = f'{esc(str(run.get("passed", "–")))}/{esc(str(run.get("total", "–")))}' if not is_error else "–"
+        open_attr = "" if state == "pass" else " open"
+        return self.part("run", open_attr=open_attr, variant=self.ui(f"se_var_{variant}") if variant in VARIANTS else esc(_s(variant)), chip=self.cell_chip(state), score=score,
+                         detail=detail + self.chat(turns, items)), state
+
+    def runs_section(self):
+        out = []
+        for case in self.cases:
+            behavior = self.tx(f"eval.{case.get('id')}", "behavior") or esc(_s(case.get("behavior")))
+            meta = self.chip("st-concern", "se_regression") if case.get("regression") else ""
+            groups, states = [], []
+            for arm in self.arms:
+                mine = sorted((r for r in self.runs if r.get("eval_id") == case.get("id") and r.get("arm") == arm.get("arm")),
+                              key=lambda r: r.get("run") if isinstance(r.get("run"), int) else 99)
+                if mine:
+                    rendered = [self.run_item(r) for r in mine]
+                    states += [s for _, s in rendered]
+                    groups.append(self.part("run_group", arm=self.arm_label(arm), runs="".join(h for h, _ in rendered)))
+            all_pass = bool(states) and all(s == "pass" for s in states)
+            status = self.cell_chip("pass") if all_pass else ""
+            out.append(self.part("case", id=esc(str(case.get("id"))), open_attr="" if all_pass else " open", behavior=behavior, meta=meta, status=status,
+                                 groups="".join(groups) or f'<p class="muted">{self.ui("se_runs_none")}</p>'))
+        return "".join(out)
+
+    def notes_card(self):
+        notes = [i for i, n in enumerate(_list(self.data.get("notes"))) if isinstance(n, str) and n.strip()]
+        if not notes:
+            return ""
+        lis = "".join(f"<li>{self.tx('notes', str(i)) or esc(self.data['notes'][i])}</li>" for i in notes)
+        return self.part("notes", items=lis)
+
+    def side_links(self):
+        links = [
+            self.part("side_link", id="se-head", label=self.ui("se_gate")),
+            self.part("side_link", id="se-results", label=self.ui("se_results_title")),
+        ]
+        for case in self.cases:
+            cid = esc(str(case.get("id")))
+            behavior = self.tx(f"eval.{case.get('id')}", "behavior") or esc(_s(case.get("behavior")))
+            links.append(self.part("side_link", id=f"case-{cid}", label=f"<strong>#{cid}</strong> {behavior}"))
+        if any(isinstance(n, str) and n.strip() for n in _list(self.data.get("notes"))):
+            links.append(self.part("side_link", id="se-notes", label=self.ui("se_notes_title")))
+        return "".join(links)
+
+    def render(self):
+        skill = _dict(self.data.get("skill"))
+        content = self.fill(self.template("skill_eval.html"), side=self.side_links(), head=self.head_card(), results=self.results_card(), runs=self.runs_section(), notes=self.notes_card())
+        name = _s(skill.get("name")) or "skill"
+        return self.standalone_page(title=f"{self.ui_en['se_page_title']}: {name}", heading=f"{self.ui_en['se_page_title']}: {name}",
+                                    subtitle=_s(self.data.get("generated_at")), content=content,
+                                    footer=self.ui("se_footer"))
+
+
+# --------------------------------------------------------------------------- commands
+
+def cmd_validate(args):
+    return check(args.skill_eval, args.strict)[2]
+
+
+def cmd_render(args):
+    data, _findings, code = check(args.skill_eval, strict=False)
+    if code:
+        log.error("render refused: fix the errors above first.")
+        return code
+    src = Path(args.skill_eval)
+    out = Path(args.output) if args.output else src.with_name(f"{src.stem}.html")
+    th = load_th(src)
+    site = SkillEvalSite(data, th, src.resolve().parent, theme=args.theme, fonts=args.fonts)
+    page = site.render()
+    if args.dry_run:
+        log.info("would write %s (%d bytes)", out, len(page.encode("utf-8")))
+    else:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(page, encoding="utf-8")
+        log.info("wrote %s (%d bytes)", out, len(page.encode("utf-8")))
+    if args.fonts == "local":
+        core.copy_fonts(site.font_files, out.resolve().parent, dry_run=args.dry_run)
+    log.info("render: 1 page, %s", datetime_now())
+    return 0
+
+
+def datetime_now():
+    from datetime import datetime, timezone
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def cmd_i18n_diff(args):
+    data = load_result(args.skill_eval)
+    th = load_th(args.skill_eval)
+    todo = [{"key": key, "status": status, "source_hash": source_hash(text), "text": text} for key, status, text in th_status(data, th)]
+    for item in todo:
+        log.info("%-8s %s (%d fields)", item["status"], item["key"], len(item["text"]))
+    log.info("%d entries need Thai. Write them to %s as {key: {source_hash, text}}.", len(todo), th_path(args.skill_eval).name)
+    print(json.dumps(todo, ensure_ascii=False, indent=2))
+    return 0
+
+
+def build_parser():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = parser.add_subparsers(dest="command", required=True)
+    for name, handler, helptext in [("validate", cmd_validate, "schema, arm order, gate and path checks"),
+                                    ("render", cmd_render, "render the standalone HTML page"),
+                                    ("i18n-diff", cmd_i18n_diff, "list missing or stale Thai")]:
+        cmd = sub.add_parser(name, help=helptext)
+        cmd.add_argument("skill_eval", help="path to skill-eval.json")
+        cmd.set_defaults(handler=handler)
+        if name == "validate":
+            cmd.add_argument("--strict", action="store_true", help="treat warnings as errors")
+        if name == "render":
+            cmd.add_argument("-o", "--output", help="output HTML (default: <stem>.html next to the input)")
+            cmd.add_argument("--theme", default=DEFAULT_THEME, help="theme name in shared/themes/ or path to a .css file (default anthropic)")
+            cmd.add_argument("--fonts", choices=FONT_MODES, default="local", help="local: copy woff2 files next to the page (default); google: load from Google Fonts")
+            cmd.add_argument("--dry-run", action="store_true", help="log what would be written; write nothing")
+    return parser
+
+
+def main(argv=None):
+    logging.basicConfig(level=logging.INFO, format="%(message)s", stream=sys.stderr)
+    try:
+        core.ensure()  # a missing shared/ is a DataError (exit 2), never a raw ImportError
+        args = build_parser().parse_args(argv)
+        return args.handler(args)
+    except DataError as exc:
+        log.error("%s", exc)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,25 @@
+{
+  "expectations": [
+    {
+      "text": "The summary starts with a one-line title",
+      "passed": true,
+      "evidence": "The first line is the title 'Q3 Report'."
+    },
+    {
+      "text": "The output has at most 5 bullet points",
+      "passed": true,
+      "evidence": "4 bullets."
+    },
+    {
+      "text": "The summary ends with one takeaway line",
+      "passed": true,
+      "evidence": "The last line starts with 'Takeaway:'."
+    }
+  ],
+  "summary": {
+    "passed": 3,
+    "failed": 0,
+    "total": 3,
+    "pass_rate": 1.0
+  }
+}

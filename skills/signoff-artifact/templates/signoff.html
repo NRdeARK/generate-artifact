@@ -1,0 +1,132 @@
+<!--tab:overview-->
+<section class="so-hero">
+  <div class="so-eyebrow">{{ui:so_title}} <span aria-hidden="true">&middot;</span> <code>{{branch}}</code> <span aria-hidden="true">&middot;</span> {{ui:so_generated}} {{generated_at}}</div>
+  <h1 class="so-title">{{title}}</h1>
+  <div class="so-verdict-row">{{verdict}}</div>
+  <div class="so-brief">
+    <div><span class="so-lbl">{{ui:so_goal}}</span><p class="so-lead">{{goal}}</p></div>
+    <div><span class="so-lbl">{{ui:so_outcome}}</span><p class="so-lead">{{outcome}}</p></div>
+  </div>
+</section>
+<section class="so-section" id="so-repos">
+  <span class="so-lbl">{{ui:so_repos_label}}</span>
+  <h2 class="so-h2">{{ui:so_what_changed}}</h2>
+  <div class="so-repos">{{repos}}</div>
+</section>
+<section class="so-section" id="so-deferred">
+  <span class="so-lbl">{{ui:so_deferred_label}}</span>
+  <h2 class="so-h2">{{ui:so_deferred}}</h2>
+  <p class="so-intro">{{ui:so_deferred_note}}</p>
+  {{deferred}}
+</section>
+{{skill_eval}}
+<!--tab:usecases-->
+<section class="so-section">
+  <span class="so-lbl">{{ui:so_uc_label}}</span>
+  <h2 class="so-h2">{{ui:so_usecases}}</h2>
+  <p class="so-intro">{{ui:so_usecases_note}}</p>
+  {{use_cases}}
+</section>
+
+<!--part:pill-->
+<span class="so-pill {{cls}}{{size}}">{{label}}</span>
+<!--/part-->
+<!--part:repo-->
+<article class="card so-repo">
+  <header><h3>{{name}}</h3>{{branch}}</header>
+  <p class="so-body">{{summary}}</p>
+  {{areas}}
+  {{unit}}
+</article>
+<!--/part-->
+<!--part:deferred_item-->
+<li><strong>{{item}}</strong><p class="so-sub"><strong>{{ui:so_reason}}:</strong> {{reason}}</p>{{revisit}}</li>
+<!--/part-->
+<!--part:skill_eval-->
+<section class="so-section" id="so-skill-eval">
+  <span class="so-lbl">{{ui:so_skill}}</span>
+  <h2 class="so-h2">{{ui:so_skill_eval}}</h2>
+  <div class="card so-skill">
+    <p>{{gate}}</p>
+    <div class="so-meta"><span>{{ui:so_skill}}: <code>{{skill_name}}</code></span><span>{{ui:so_mode}}: {{mode}}</span><span>{{ui:so_reference}}: {{reference}}</span><span>{{ui:so_results}}: {{results}}</span></div>
+    <p><strong>{{ui:so_arms}}:</strong> {{arms}}</p>
+    {{fallback}}
+  </div>
+</section>
+<!--/part-->
+<!--part:figure-->
+<div class="so-fig">{{figure}}<p class="so-cap">{{badge}}{{caption}}</p></div>
+<!--/part-->
+<!--part:uc_layout-->
+<div class="split so-split side-collapsed">
+  <div class="so-side-wrap">
+    <button type="button" class="so-idx-toggle" data-side-toggle aria-expanded="false">
+      <span class="so-idx-hide"><span class="so-desk-ico" aria-hidden="true">&laquo;</span><span class="so-mob-ico" aria-hidden="true">&times;</span> {{ui:so_hide_index}}</span>
+      <span class="so-idx-show"><span class="so-desk-ico" aria-hidden="true">&raquo;</span><span class="so-mob-ico" aria-hidden="true">&#9776;</span> {{ui:so_uc_index}}</span>
+    </button>
+    <aside class="side">
+      <span class="lbl">{{ui:so_uc_index}}</span>{{side}}
+    </aside>
+  </div>
+  <div class="main-col">{{ucs}}</div>
+</div>
+<!--/part-->
+<!--part:side_link-->
+<a href="#{{id}}"><strong>{{uid}}</strong> {{title}}</a>
+<!--/part-->
+<!--part:uc-->
+<section class="uc so-uc" id="{{anchor}}">
+  <header class="so-uc-head">
+    <h2><span class="so-ucid">{{uid}}</span> {{title}}</h2>
+    <p class="so-body">{{summary}}</p>
+    <p class="so-tags">{{kinds}}</p>
+  </header>
+  {{scenarios}}
+</section>
+<!--/part-->
+<!--part:scenario-->
+<article class="card so-scn {{kind}}" id="{{anchor}}">
+  <header><span class="so-tag {{kind}}">{{kind_label}}</span><h3>{{title}}</h3></header>
+  <p class="so-body">{{narrative}}</p>
+  {{diagram}}
+  {{steps}}
+  {{shots}}
+  {{checks}}
+  {{extras}}
+</article>
+<!--/part-->
+<!--part:walk-->
+<div class="so-walk">
+  <div class="so-walk-head"><span class="so-lbl">{{ui:so_e2e_steps}}</span>{{title}}</div>
+  <ol class="so-walk-list">{{rows}}</ol>
+</div>
+<!--/part-->
+<!--part:walk_step-->
+<li class="so-walk-step">
+  <div class="so-walk-row">
+    <span class="so-walk-n">{{n}}</span>
+    <div class="so-walk-what">{{what}}</div>
+    <div class="so-walk-meta"><span class="so-route">{{route}}</span>{{result}}</div>
+  </div>
+  {{shots}}
+  {{raw}}
+</li>
+<!--/part-->
+<!--part:scn_shots-->
+<div class="so-scn-shots"><div class="so-lbl">{{ui:so_visual_evidence}}</div>{{body}}</div>
+<!--/part-->
+<!--part:verified-->
+<div class="so-verified"><div class="so-lbl">{{ui:so_verified}}</div>{{checks}}</div>
+<!--/part-->
+<!--part:trace_check-->
+<p class="so-check {{state}}"><span class="so-check-mark" aria-hidden="true"></span>{{label}}</p>
+<!--/part-->
+<!--part:diag_disclosure-->
+<details class="so-diag" open><summary>{{ui:so_diag_show}}</summary><div class="so-diag-body">{{figure}}</div></details>
+<!--/part-->
+<!--part:trace_raw-->
+<details class="so-raw"><summary>{{ui:so_raw_show}}</summary>{{items}}</details>
+<!--/part-->
+<!--part:trace_raw_item-->
+<div class="so-raw-item"><div class="so-raw-head">{{head}}</div><pre class="so-code">{{code}}</pre></div>
+<!--/part-->

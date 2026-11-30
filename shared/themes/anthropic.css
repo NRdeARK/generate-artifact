@@ -75,4 +75,18 @@
   --rejected-bg: #F3EEEE;
   --rejected-bd: #8A5A5A;
   --rejected-fg: #5A2E2E;
+
+  /* verdict status (sign-off, skill-eval): fg on bg >= 7:1 (AAA), bd on page #FAF9F5 >= 3:1; each also has a text marker in base.css */
+  --pass-bg: #DCEFE0;
+  --pass-bd: #2F7D4A;
+  --pass-fg: #0F3D22;
+  --block-bg: #F8DADA;
+  --block-bd: #B3261E;
+  --block-fg: #5C0F0B;
+  --inconclusive-bg: #FBE3B0;
+  --inconclusive-bd: #A66B00;
+  --inconclusive-fg: #5C3A00;
+  --concern-bg: #FCE8C8;
+  --concern-bd: #A8590A;
+  --concern-fg: #5A2E00;
 }

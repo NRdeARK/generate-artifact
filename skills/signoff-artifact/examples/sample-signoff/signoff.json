@@ -1,0 +1,169 @@
+{
+  "schema": "signoff/1",
+  "generated_at": "2026-11-23T09:00:00Z",
+  "work": {
+    "slug": "pdf-summary-update",
+    "title": "PDF summary: scanned pages",
+    "branch": "devbench/pdf-summary-update",
+    "verdict": "ready",
+    "repos": [
+      {
+        "name": "pdf-summary",
+        "branch": "devbench/pdf-summary-update",
+        "summary": "The summarizer can now read scanned PDFs. Each page is checked: pages that already contain text are read directly, and pages that are only a picture go through text recognition (OCR) first. The summary is built from all pages, in their original order, and the web page, the command line and the agent (MCP) tool all use the same pipeline.",
+        "highlights": [
+          "Scanned pages are detected automatically; no setting to turn on.",
+          "Mixed PDFs (some text pages, some scanned) keep their page order.",
+          "Unreadable or password-protected files give a clear error and create nothing.",
+          "The existing text-PDF behaviour and API shape are unchanged."
+        ],
+        "unit_tests": {"passed": 35, "total": 35}
+      },
+      {
+        "name": "pdf-summary-docs",
+        "branch": "devbench/pdf-summary-update",
+        "summary": "The user guide now explains scanned-page support: what counts as a scanned page, the 25 MB limit, the new error messages, and how to call the summarizer from an agent. Two out-of-date screenshots were replaced.",
+        "highlights": [
+          "New \"Scanned PDFs\" page with the limits and the error messages in plain words.",
+          "The agent (MCP) guide lists the summarize_pdf tool with a worked example."
+        ],
+        "unit_tests": {"passed": 8, "total": 8}
+      }
+    ]
+  },
+  "summary": {
+    "goal": "Handle scanned PDFs.",
+    "outcome": "Scanned pages are read with OCR and summarized, on the web page and through the agent tool; the basic text-PDF format is unchanged."
+  },
+  "use_cases": [
+    {
+      "id": "UC1",
+      "title": "Summarize a scanned PDF on the web page",
+      "summary": "A person uploads a scanned PDF and gets a summary, with the pages shown in their original order.",
+      "scenarios": [
+        {
+          "id": "s1",
+          "kind": "good",
+          "title": "A three-page scan becomes a summary",
+          "narrative": "The user drops quarterly-scan.pdf (three scanned pages) onto the upload page. About four seconds later the summary appears with the source text underneath, and each page is marked as scanned with its OCR confidence.",
+          "diagram": {"src": "media/flow-uc1.svg", "caption": "How a scanned PDF travels from upload to a saved summary"},
+          "trace": {
+            "title": "Upload to summary",
+            "steps": [
+              {"kind": "action", "from": "User", "to": "Page", "label": "User drops quarterly-scan.pdf onto the upload page", "result": "file selected"},
+              {"kind": "request", "from": "Page", "to": "API", "label": "The web page uploads the file", "detail": "POST /v1/summaries\nContent-Type: multipart/form-data\nfile=quarterly-scan.pdf (3 pages, 1.8 MB)"},
+              {"kind": "response", "label": "The API accepts it and queues a job", "pair": true, "result": "202 queued", "detail": "202 Accepted\n{ \"job\": \"j_8f21\", \"status\": \"queued\" }"},
+              {"kind": "call", "from": "Worker", "to": "OCR", "label": "The worker runs OCR on the pages that are only images", "result": "ok", "detail": "ocr.extract(pages=[1,2,3], lang=\"auto\")"},
+              {"kind": "request", "from": "Page", "to": "API", "label": "The page asks for the finished job", "detail": "GET /v1/summaries/j_8f21"},
+              {"kind": "response", "label": "The summary comes back with per-page details", "pair": true, "result": "200 done", "detail": "200 OK\n{ \"status\": \"done\", \"pages\": [{\"n\":1,\"source\":\"ocr\"},{\"n\":2,\"source\":\"ocr\"},{\"n\":3,\"source\":\"ocr\"}] }", "screenshot": {"src": "media/shot-s1-desktop.webp", "caption": "Result page for the scanned report", "viewport": "Desktop 1280px"}},
+              {"kind": "assertion", "label": "Pages are in order and every page was read"}
+            ]
+          }
+        },
+        {
+          "id": "s2",
+          "kind": "bad",
+          "title": "A password-protected file is refused politely",
+          "narrative": "The user uploads report-locked.pdf, which needs a password. The page shows a clear message and the upload box stays ready. Nothing is stored and no summary job exists afterwards.",
+          "trace": {
+            "title": "Rejected before any work starts",
+            "steps": [
+              {"kind": "action", "from": "User", "to": "Page", "label": "User drops report-locked.pdf onto the upload page", "result": "file selected"},
+              {"kind": "request", "from": "Page", "to": "API", "label": "The web page uploads the locked file", "detail": "POST /v1/summaries\nfile=report-locked.pdf"},
+              {"kind": "response", "label": "The API refuses it with a typed error", "pair": true, "result": "422 refused", "detail": "422 Unprocessable Entity\n{ \"error\": \"pdf_unreadable\", \"reason\": \"password_protected\" }", "screenshot": {"src": "media/shot-s2-error.webp", "caption": "The message shown for a password-protected PDF", "viewport": "Desktop 1280px"}},
+              {"kind": "assertion", "label": "No job was created and no file was kept"}
+            ]
+          }
+        },
+        {
+          "id": "s3",
+          "kind": "edge",
+          "title": "A PDF with both text pages and scanned pages",
+          "narrative": "A four-page file has text on pages 1 and 4 and scans on pages 2 and 3. The text pages skip OCR, the scans go through it, and the summary reads in the same order as the original.",
+          "trace": {
+            "title": "Mixed PDF through the command line",
+            "steps": [
+              {"kind": "command", "from": "User", "to": "CLI", "label": "Run the summarizer on the mixed file", "detail": "pdf-summary run mixed.pdf --json"},
+              {"kind": "output", "label": "Each page reports how it was read", "pair": true, "result": "4 pages read", "detail": "[{\"n\":1,\"source\":\"text\"},{\"n\":2,\"source\":\"ocr\"},{\"n\":3,\"source\":\"ocr\"},{\"n\":4,\"source\":\"text\"}]"},
+              {"kind": "assertion", "label": "Page order is 1, 2, 3, 4 and only pages 2 and 3 used OCR"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "UC2",
+      "title": "Summarize a PDF from an agent (MCP tool)",
+      "summary": "An agent calls the summarize_pdf tool and gets the same summary the web page shows, with the same limits.",
+      "scenarios": [
+        {
+          "id": "s1",
+          "kind": "good",
+          "title": "An agent summarizes a scanned PDF",
+          "narrative": "The agent calls summarize_pdf with a scanned file. The server forwards it to the same API as the web page and returns the summary text with the page count.",
+          "diagram": {"src": "media/flow-uc2.svg", "caption": "An agent calls the summarizer through the MCP server"},
+          "trace": {
+            "title": "tools/call summarize_pdf",
+            "steps": [
+              {"kind": "call", "from": "Agent", "to": "MCP tool", "label": "The agent calls the tool", "result": "ok", "detail": "tools/call summarize_pdf\n{ \"path\": \"quarterly-scan.pdf\" }"},
+              {"kind": "request", "from": "MCP tool", "to": "API", "label": "The MCP server forwards it to the API", "detail": "POST /v1/summaries (same limits as the web page)"},
+              {"kind": "response", "label": "The tool returns the summary", "pair": true, "result": "summary returned", "detail": "{ \"summary\": \"Revenue grew 12% ...\", \"pages\": 3, \"ocr_pages\": 3 }"},
+              {"kind": "assertion", "label": "The agent result matches the web page result for the same file"}
+            ]
+          }
+        },
+        {
+          "id": "s2",
+          "kind": "bad",
+          "title": "A file over the size limit is refused",
+          "narrative": "The agent sends a 40 MB file. The tool returns a typed error that names the 25 MB limit, so the agent can tell its user what to do. No job is queued.",
+          "trace": {
+            "title": "Refused at the size limit",
+            "steps": [
+              {"kind": "call", "from": "Agent", "to": "MCP tool", "label": "The agent calls the tool with a large file", "detail": "tools/call summarize_pdf\n{ \"path\": \"archive-40mb.pdf\" }"},
+              {"kind": "response", "label": "The tool returns a typed error", "pair": true, "result": "file_too_large", "detail": "{ \"isError\": true, \"error\": \"file_too_large\", \"limit_mb\": 25 }"},
+              {"kind": "assertion", "label": "No job was queued"}
+            ]
+          }
+        },
+        {
+          "id": "s3",
+          "kind": "edge",
+          "title": "Pages in Thai and English",
+          "narrative": "A scanned PDF has Thai pages and English pages. Language is picked per page, so both are read and the summary covers all of them.",
+          "trace": {
+            "title": "Language picked per page",
+            "steps": [
+              {"kind": "call", "from": "Agent", "to": "MCP tool", "label": "The agent calls the tool with a bilingual scan", "detail": "tools/call summarize_pdf\n{ \"path\": \"bilingual-scan.pdf\" }"},
+              {"kind": "output", "label": "The result reports the language of each page", "pair": true, "result": "th + en pages", "detail": "pages: [{\"n\":1,\"lang\":\"th\"},{\"n\":2,\"lang\":\"en\"}]"},
+              {"kind": "assertion", "label": "Both languages appear in the summary"}
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "deferred": [
+    {
+      "item": "Handwriting recognition",
+      "reason": "OCR for printed text is enough for the reports this tool is used on, and handwriting needs a different model.",
+      "revisit": "People start uploading handwritten notes."
+    },
+    {
+      "item": "Large-scan timing guarantee (500+ pages)",
+      "reason": "No promise is made for very large scans in this release; the limit stays at 25 MB.",
+      "revisit": "A real 500-page sample is available to measure."
+    }
+  ],
+  "skill_eval": {
+    "skill_name": "pdf-summary",
+    "mode": "update",
+    "reference": "pdf-summary@a1b2c3d",
+    "gate_verdict": "pass",
+    "arms": [
+      "reference",
+      "new"
+    ],
+    "results_link": "https://claude.ai/public/artifacts/example-eval"
+  }
+}

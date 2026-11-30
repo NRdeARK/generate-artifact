@@ -308,3 +308,21 @@ table.flip td.gap { background: var(--changed-bg); color: var(--changed-fg); }
 .viewer-legend i { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: 2px; border: 1px solid var(--unchanged-bd); background: var(--unchanged-bg); color: var(--unchanged-fg); font: 700 12px/1 ui-monospace, Consolas, monospace; font-style: normal; }
 .viewer-legend .lg-added i { background: var(--new-bg); border-color: var(--new-bd); color: var(--new-fg); }
 .viewer-legend .lg-changed i { background: var(--changed-bg); border-color: var(--changed-bd); color: var(--changed-fg); }
+
+/* Verdict status chips. Colour is never the only cue: each has a marker and its own border style. */
+.st { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; font-size: 12px; padding: 1px 8px; border-radius: 4px; border: 2px solid; }
+.st::before { font-weight: 700; }
+.st-pass { background: var(--pass-bg); border-color: var(--pass-bd); color: var(--pass-fg); border-style: solid; }
+.st-pass::before { content: "\2713"; }
+.st-block { background: var(--block-bg); border-color: var(--block-bd); color: var(--block-fg); border-style: double; border-width: 4px; }
+.st-block::before { content: "\2715"; }
+.st-inconclusive { background: var(--inconclusive-bg); border-color: var(--inconclusive-bd); color: var(--inconclusive-fg); border-style: dashed; }
+.st-inconclusive::before { content: "?"; }
+.st-concern { background: var(--concern-bg); border-color: var(--concern-bd); color: var(--concern-fg); border-style: dotted; }
+.st-concern::before { content: "!"; }
+
+/* Standalone pages (sign-off, skill-eval): one header, no tab bar. */
+.standalone-sub { display: block; font-size: 13px; color: var(--fg-muted); }
+.standalone-links { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 13px; }
+.standalone-main { max-width: 1100px; margin: 0 auto; padding: 16px; overflow-wrap: anywhere; }
+@media print { .standalone-links, .lang { display: none; } }

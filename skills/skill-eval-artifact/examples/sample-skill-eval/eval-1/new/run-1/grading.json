@@ -1,0 +1,26 @@
+{
+  "expectations": [
+    {
+      "text": "The output says the pages were OCR'd",
+      "passed": false,
+      "evidence": "The summary starts with the bullets and never mentions OCR. The pages are described as 'text pages'.",
+      "turn": 4
+    },
+    {
+      "text": "The summary names the document title",
+      "passed": false,
+      "evidence": "The bullets describe the content but the title 'Q3 Report' appears nowhere."
+    },
+    {
+      "text": "The output has at most 5 bullet points",
+      "passed": true,
+      "evidence": "4 bullets."
+    }
+  ],
+  "summary": {
+    "passed": 1,
+    "failed": 2,
+    "total": 3,
+    "pass_rate": 0.3333
+  }
+}

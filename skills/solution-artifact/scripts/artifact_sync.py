@@ -11,8 +11,6 @@ Stdlib only. Never touches the network: publishing goes through an adapter
     artifact_sync.py i18n-diff  <artifact_dir>
 """
 import argparse
-import base64
-import hashlib
 import html
 import json
 import logging
@@ -25,17 +23,41 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from urllib.parse import urlparse
 
 if sys.version_info < (3, 9):
     sys.exit("artifact_sync needs Python 3.9 or newer. Run it with a newer interpreter.")
 
-SKILL_DIR = Path(__file__).resolve().parent.parent
-TEMPLATES = SKILL_DIR / "templates"
-THEMES = SKILL_DIR / "themes"
-DEFAULT_THEME = "anthropic"
-I18N = SKILL_DIR / "i18n"
+SKILL_DIR = Path(__file__).resolve().parent.parent  # resolve() first, so a symlinked skill still finds the real plugin
+TEMPLATES = SKILL_DIR / "templates"  # solution-only templates; shared ones live in <plugin>/shared/templates
+SHARED_DIR = SKILL_DIR.parent.parent / "shared"
 
+
+def _import_core():
+    """The plugin-root shared core, or None when shared/ is missing (main() then exits 2 with a clear message)."""
+    if not (SHARED_DIR / "artifact_core.py").is_file():
+        return None
+    if str(SHARED_DIR) not in sys.path:
+        sys.path.insert(0, str(SHARED_DIR))
+    import artifact_core
+    return artifact_core
+
+
+core = _import_core()
+if core is not None:
+    from artifact_core import (DataError, Finding, SVG_TAGS, check_theme_refs, inline_fonts, load_theme, md_lite,  # noqa: F401
+                               read_json, sanitize_svg, source_hash, th_usable, DEFAULT_THEME, FONT_MODES)
+    _Renderer = core.Renderer
+else:
+    class DataError(Exception):
+        """A project data file or shared asset is unreadable or invalid. The message says what to fix."""
+
+    class _MissingCore:
+        def __getattr__(self, name):
+            raise DataError(f"shared/ is missing: expected {SHARED_DIR / 'artifact_core.py'}. "
+                            "Reinstall the generate-artifact plugin; shared/ must sit next to skills/.")
+
+    core, _Renderer = _MissingCore(), object
+    DEFAULT_THEME, FONT_MODES = "anthropic", ("local", "google")
 TABS = ["intent", "tab1", "tab2", "tab3", "tab4", "tab5"]
 RUN_MODES = ("step", "auto")
 TAB_DATA_FILES = {
@@ -65,10 +87,9 @@ NON_TRANSLATABLE = {"infra", "example", "samples", "sample_rows", "data", "files
 
 log = logging.getLogger("artifact_sync")
 esc = html.escape
+SVG_NS = "http://www.w3.org/2000/svg"
+ET.register_namespace("", SVG_NS)
 
-
-class DataError(Exception):
-    """A project data file is unreadable or invalid. The message says what to fix."""
 
 
 # --------------------------------------------------------------------------- data
@@ -105,25 +126,6 @@ class Project:
     def name(self):
         return self.artifacts.get("project", "Untitled project")
 
-
-def read_json(path, list_keys=()):
-    """Read a JSON object. list_keys must hold lists of objects (null becomes []); other shapes raise DataError."""
-    if not path.is_file():
-        return {key: [] for key in list_keys}
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except json.JSONDecodeError as exc:
-        raise DataError(f"{path}: invalid JSON (line {exc.lineno}, col {exc.colno}: {exc.msg}). "
-                        "Fix the file and re-run.") from exc
-    if not isinstance(data, dict):
-        raise DataError(f"{path}: top level must be a JSON object, found {type(data).__name__}. Wrap the content in an object.")
-    for key in list_keys:
-        value = data.get(key)
-        if value is None:
-            data[key] = []
-        elif not isinstance(value, list) or not all(isinstance(item, dict) for item in value):
-            raise DataError(f"{path}: '{key}' must be a list of objects. Fix the field and re-run.")
-    return data
 
 
 def parse_intent(text):
@@ -174,25 +176,20 @@ def present_tabs(root):
 
 # --------------------------------------------------------------------------- i18n entries
 
+
+def _skip_non_flowchart_diagrams(key, value):
+    # only flowchart titles are prose; the rest of `diagrams` are file paths
+    return {"flowchart": value.get("flowchart") or []} if key == "diagrams" and isinstance(value, dict) else value
+
+
 def flatten_text(obj, path=""):
     """Collect translatable strings as {dotted.path: text}."""
-    out = {}
-    if isinstance(obj, dict):
-        for key, value in obj.items():
-            if key in NON_TRANSLATABLE:
-                continue
-            if key == "diagrams" and isinstance(value, dict):
-                value = {"flowchart": value.get("flowchart") or []}  # only flowchart titles are prose; the rest are file paths
-            sub = f"{path}.{key}" if path else key
-            if isinstance(value, str):
-                if key in TEXT_KEYS:
-                    out[sub] = value
-            else:
-                out.update(flatten_text(value, sub))
-    elif isinstance(obj, list):
-        for index, value in enumerate(obj):
-            out.update(flatten_text(value, f"{path}.{index}" if path else str(index)))
-    return out
+    return core.flatten_text(obj, TEXT_KEYS, NON_TRANSLATABLE, path, prune=_skip_non_flowchart_diagrams)
+
+
+def th_status(project):
+    """[(key, 'missing'|'stale', english_text)] for entries whose Thai is absent, blank, or out of date."""
+    return core.i18n_diff(content_entries(project), project.th)
 
 
 def content_entries(project):
@@ -208,40 +205,15 @@ def content_entries(project):
     return entries
 
 
-def source_hash(text):
-    return hashlib.sha1(json.dumps(text, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:12]
 
-
-def th_usable(value):
-    """A Thai value counts only if it is a non-blank string."""
-    return isinstance(value, str) and bool(value.strip())
-
-
-def th_status(project):
-    """[(key, 'missing'|'stale', english_text)] for entries whose Thai is absent, blank, or out of date.
-    Blank English fields need no Thai."""
-    result = []
-    for key, text in content_entries(project).items():
-        th = project.th.get(key)
-        th_text = th.get("text") if isinstance(th, dict) else None
-        if not isinstance(th_text, dict) or any(en.strip() and not th_usable(th_text.get(path)) for path, en in text.items()):
-            result.append((key, "missing", text))
-        elif th.get("source_hash") != source_hash(text):
-            result.append((key, "stale", text))
-    return result
 
 
 # --------------------------------------------------------------------------- validation
 
-@dataclass
-class Finding:
-    severity: str  # error | warning | info (shown, never counted)
-    code: str
-    where: str
-    message: str
 
-    def __str__(self):
-        return f"[{self.severity.upper()}] {self.code:<20} {self.where}: {self.message}"
+def safe_url(url):
+    """True only for https://claude.ai/... URLs (see artifact_core.safe_url)."""
+    return core.safe_url(url, (ARTIFACT_AUTHORITY,))
 
 
 ID_PATTERNS = {
@@ -258,18 +230,6 @@ STORE_KINDS = ("db", "store")
 ARTIFACT_AUTHORITY = "claude.ai"
 
 
-def safe_url(url):
-    """True only for https://claude.ai/... URLs. Rejects anything that parsers could read differently:
-    backslashes, control characters, surrounding spaces, credentials, ports, other hosts. Never raises."""
-    if not isinstance(url, str) or url != url.strip() or "\\" in url or any(ord(c) < 32 or ord(c) == 127 for c in url):
-        return False
-    try:
-        parts = urlparse(url)
-        parts.port  # noqa: B018 - raises ValueError on a malformed port
-    except ValueError:
-        return False
-    return parts.scheme == "https" and parts.netloc == ARTIFACT_AUTHORITY
-
 
 def reason_text(value):
     """A waiver reason must be a non-blank string (not true, a list, or spaces)."""
@@ -277,40 +237,8 @@ def reason_text(value):
 
 
 SVG_NS = "http://www.w3.org/2000/svg"
-SVG_TAGS = {"svg", "g", "defs", "title", "desc", "rect", "circle", "ellipse", "line", "polyline", "polygon", "path", "text", "tspan", "marker"}
 ET.register_namespace("", SVG_NS)
 
-
-def sanitize_svg(text):
-    """(clean_svg, problems). Keeps drawing elements only: strips scripts, foreignObject, style elements,
-    event handlers and external references. An empty clean_svg means the file is unusable."""
-    if re.search(r"<!\s*(DOCTYPE|ENTITY)", text, re.I):
-        return "", ["DOCTYPE or ENTITY declarations are not allowed"]
-    try:
-        root = ET.fromstring(text)
-    except ET.ParseError as exc:
-        return "", [f"not valid XML ({exc})"]
-    if root.tag != f"{{{SVG_NS}}}svg":
-        return "", ["the root element is not <svg>"]
-    problems = []
-
-    def clean(element):
-        for child in list(element):
-            name = child.tag.split("}")[-1] if isinstance(child.tag, str) else ""
-            if name not in SVG_TAGS:
-                element.remove(child)
-                problems.append(f"element <{name or 'unknown'}> is not allowed")
-                continue
-            clean(child)
-        for attr in list(element.attrib):
-            local, value = attr.split("}")[-1].lower(), element.attrib[attr]
-            external = re.search(r"url\(\s*['\"]?(?!#)", value) or (local == "href" and not value.startswith("#"))
-            if local.startswith("on") or "javascript:" in value.lower() or external:
-                del element.attrib[attr]
-                problems.append(f"attribute {local} is not allowed")
-
-    clean(root)
-    return ET.tostring(root, encoding="unicode"), problems
 
 
 # A UC sequence diagram marks each message group with data-step="<step label>". usecases.json step_changes maps a step label to
@@ -1054,79 +982,7 @@ def git_log(root, ident=None, limit=20):
 
 # --------------------------------------------------------------------------- rendering
 
-PLACEHOLDER = re.compile(r"\{\{([A-Za-z0-9_.:]+)\}\}")
-PART = re.compile(r"<!--part:(\w+)-->(.*?)<!--/part-->", re.DOTALL)
 REF_TAB = [(r"UC-\d+", "tab4"), (r"D\d+", "tab2"), (r"C\d+", "tab3"), (r"CMP-.+", "tab5")]
-
-
-FONT_MODES = ("local", "google")
-FONT_BLOCK = re.compile(r"/\* fonts:(google|local) \*/.*?/\* /fonts:(?:google|local) \*/", re.DOTALL)
-CSS_REF = re.compile(r"""url\(\s*["']?([^"')\s]+)["']?\s*\)|@import\s+["']([^"']+)["']""")
-REMOTE_FONT_HOSTS = ("fonts.googleapis.com", "fonts.gstatic.com")
-
-
-def check_theme_refs(css, theme_dir):
-    """Check every url()/@import in a theme.
-    Allowed: fonts/<file>.woff2 that exists directly inside <theme_dir>/fonts, or an https Google Fonts URL. Anything else is an error."""
-    fonts_dir = (theme_dir / "fonts").resolve()
-    for match in CSS_REF.finditer(css):
-        ref = match.group(1) or match.group(2)
-        if ref.startswith("https://") and urlparse(ref).hostname in REMOTE_FONT_HOSTS:
-            continue
-        target = (theme_dir / ref).resolve()
-        if not (ref.startswith("fonts/") and ref.endswith(".woff2") and target.parent == fonts_dir):
-            raise DataError(f"theme reference {ref!r} is not allowed. Use fonts/<file>.woff2 inside {fonts_dir}, "
-                            f"or an https URL on {' / '.join(REMOTE_FONT_HOSTS)}.")
-        if not target.is_file():
-            raise DataError(f"theme font {target} not found (referenced as {ref!r}). Add the woff2 file or remove the @font-face.")
-
-
-def inline_fonts(css, theme_dir):
-    """Replace every local font reference with a data: URI, so the page needs no file beside it."""
-    def inline(match):
-        ref = match.group(1) or match.group(2)
-        if ref.startswith("https://"):
-            return match.group(0)
-        data = base64.b64encode((theme_dir / ref).read_bytes()).decode("ascii")
-        return match.group(0).replace(ref, f"data:font/woff2;base64,{data}")
-    return CSS_REF.sub(inline, css)
-
-
-def load_theme(name, fonts="local"):
-    """CSS for a theme: a path to a .css file, or the name of a file in themes/.
-    The theme keeps one `fonts:google` block (Google Fonts import) and one `fonts:local` block (@font-face on fonts/*.woff2);
-    only the block for `fonts` stays, and any local font it refers to is inlined."""
-    path = Path(name)
-    if not path.is_file():
-        path = THEMES / f"{name}.css"
-    if not path.is_file():
-        available = ", ".join(sorted(p.stem for p in THEMES.glob("*.css")))
-        raise DataError(f"theme '{name}' not found. Available: {available}. Or pass the path to a .css file.")
-    css = path.read_text(encoding="utf-8")
-    check_theme_refs(css, path.parent)  # reject bad references whichever mode is used
-    css = FONT_BLOCK.sub(lambda m: m.group(0) if m.group(1) == fonts else "", css)
-    return inline_fonts(css, path.parent)
-
-
-def md_lite(text):
-    """Paragraphs and '- ' bullets to HTML. Input is escaped."""
-    out, items = [], []
-
-    def flush():
-        if items:
-            out.append("<ul>" + "".join(f"<li>{esc(i)}</li>" for i in items) + "</ul>")
-            items.clear()
-
-    for raw in text.split("\n"):
-        line = raw.strip()
-        if line.startswith(("- ", "* ")):
-            items.append(line[2:])
-        else:
-            flush()
-            if line:
-                out.append(f"<p>{esc(line)}</p>")
-    flush()
-    return "".join(out)
 
 
 def split_bullets(text):
@@ -1136,16 +992,14 @@ def split_bullets(text):
     return "\n".join(line for line in lines if line not in bullets), "\n".join(bullets)
 
 
-class Site:
+class Site(_Renderer):
     """Renders one project's pages. All HTML lives in templates/; this class only fills slots."""
 
     def __init__(self, project, print_mode=False, lang="en", theme=DEFAULT_THEME, fonts="local"):
+        super().__init__(template_dirs=(TEMPLATES,), theme=theme, fonts=fonts, lang=lang)
         self.p = project
         self.print_mode = print_mode
-        self.lang = lang
-        self.theme_css = load_theme(theme, fonts)
-        self.ui_en = read_json(I18N / "en.json")
-        self.ui_th = read_json(I18N / "th.json")
+        self.th_text = project.th
         try:
             self.entries = content_entries(project)
         except (TypeError, AttributeError) as exc:
@@ -1155,58 +1009,6 @@ class Site:
         self.present = present_tabs(project.root)
         self.svg_ids = set()
         self.svg_copy = 0
-        self.parts = {}
-        self._load_parts("_parts.html")
-
-    # --- templates
-    def _load_parts(self, filename):
-        self.parts.update({m.group(1): m.group(2).strip() for m in PART.finditer((TEMPLATES / filename).read_text(encoding="utf-8"))})
-
-    def template(self, filename):
-        """Template body without its <!--part--> blocks; the parts are registered for part()."""
-        text = (TEMPLATES / filename).read_text(encoding="utf-8")
-        self._load_parts(filename)
-        return PART.sub("", text)
-
-    def fill(self, template_text, /, **slots):
-        def sub(match):
-            name = match.group(1)
-            if name.startswith("ui:"):
-                return self.ui(name[3:])
-            if name not in slots:
-                raise DataError(f"template placeholder {{{{{name}}}}} has no value. Add it in artifact_sync.py or remove it from the template.")
-            return str(slots[name])
-        return PLACEHOLDER.sub(sub, template_text)
-
-    def part(self, name, /, **slots):
-        return self.fill(self.parts[name], **slots)
-
-    # --- text in both languages
-    def bi(self, en, th, block=False, fmt=esc):
-        tag = "div" if block else "span"
-        return f'<{tag} data-l="en">{fmt(en)}</{tag}><{tag} data-l="th">{fmt(th or en)}</{tag}>'
-
-    def ui(self, key):
-        if key not in self.ui_en:
-            raise DataError(f"UI string '{key}' is missing from i18n/en.json. Add it (and its Thai in th.json).")
-        return self.bi(self.ui_en[key], self.ui_th.get(key))
-
-    def ui_plain(self, key):
-        return f"{self.ui_en[key]} / {self.ui_th.get(key, self.ui_en[key])}"
-
-    def ui_fmt(self, key, **values):
-        return self.bi(self.ui_en[key].format(**values), self.ui_th.get(key, self.ui_en[key]).format(**values))
-
-    def tx(self, key, path, block=False, fmt=esc):
-        """Project content in both languages; empty string if the field is absent."""
-        en = self.entries.get(key, {}).get(path)
-        if en is None:
-            return ""
-        th = self.p.th.get(key, {}).get("text", {}).get(path)
-        return self.bi(en, th, block=block, fmt=fmt)
-
-    def tx_block(self, key, path):
-        return self.tx(key, path, block=True, fmt=md_lite)
 
     # --- shared pieces
     def nav(self):
@@ -1331,42 +1133,6 @@ class Site:
             parts = ", ".join(ui[f"filesummary.{kind}"].format(n=n) for kind, n in counts.items() if n)
             return f"{ui['t5.files']} ({len(entries)}): {parts}"
         return self.bi(line(self.ui_en), line({**self.ui_en, **self.ui_th}))
-
-    def table_set(self, cls, columns, rows, first_cell_attrs=""):
-        """One set of rows, three renderings: a normal table (wide screens), a flipped table (item per column) and
-        compact item cards (narrow screens). CSS picks one; all are plain HTML.
-        Each row: cells (per column; a cell may be (html, css_class)), title, meta (badges next to the name), badge (card only),
-        body [(label_key|None, html[, css_class])], footer (html), flip [(label_key, html[, css_class])]."""
-        def split(cell):
-            return cell if isinstance(cell, tuple) else (cell, "")
-
-        def td(j, cell):
-            html, css = split(cell)
-            cls_attr = f' class="{css}"' if css else ""
-            return f"<td{first_cell_attrs if j == 0 else ''}{cls_attr}>{html}</td>"
-
-        def flip_value(row, key):
-            entry = next((e for e in row["flip"] if e[0] == key), None)
-            return (entry[1], entry[2] if len(entry) > 2 else "") if entry else ("", "")
-
-        head = "".join(f"<th>{self.ui(key)}</th>" for key in columns)
-        normal = "".join("<tr>" + "".join(td(j, c) for j, c in enumerate(r["cells"])) + "</tr>" for r in rows)
-        flip_head = "".join(self.part("flip_title", title=r["title"], meta=r.get("meta", "")) for r in rows)
-        keys = list(dict.fromkeys(entry[0] for r in rows for entry in r["flip"]))
-        flip_rows = "".join(self.part("flip_row", label=self.ui(key), cells="".join(
-            self.part("flip_cell", attrs=f' class="{css}"' if css else "", content=html) for html, css in (flip_value(r, key) for r in rows))) for key in keys)
-
-        def line(entry):
-            key, html = entry[0], entry[1]
-            css = f" {entry[2]}" if len(entry) > 2 else ""
-            return f'<div class="item-body{css}">{html}</div>' if key is None else f'<div class="item-line{css}"><span class="item-label">{self.ui(key)}</span> {html}</div>'
-
-        cards = "".join(self.part(
-            "item_card", title=r["title"], meta=r.get("meta", ""), badge=r.get("badge", ""),
-            body="".join(line(e) for e in r.get("body", []) if e[1]),
-            footer=f'<footer class="item-foot">{r["footer"]}</footer>' if r.get("footer") else "") for r in rows)
-        return self.part("tblset", cls=cls, set=cls or "plain", head=head, rows=normal, flip_head=flip_head, flip_rows=flip_rows, cards=cards,
-                         label_view=esc(self.ui_plain("tbl.view"), quote=True))
 
     def svg_root_id(self, rel):
         clean, _ = read_diagram(self.p.root, rel) if rel else (None, [])
@@ -1619,7 +1385,7 @@ class Site:
         labels = {f"label_{key}": esc(self.ui_plain(f"viewer.{key}"), quote=True) for key in ("zoom_in", "zoom_out", "fit", "close", "sync_zoom", "sync_pan", "layout", "layout_side", "layout_stack")}
         return self.fill(
             self.template("_base.html"), lang=self.lang, title=esc(self.p.name), theme_css=self.theme_css,
-            base_css=(TEMPLATES / "base.css").read_text(encoding="utf-8"), base_js=(TEMPLATES / "base.js").read_text(encoding="utf-8"),
+            base_css=self.base_css, base_js=self.base_js,
             project=esc(self.p.name), nav_intent=nav_intent, nav_solution=nav_solution,
             content=sections, updated=self.updated(), **labels)
 
@@ -1629,8 +1395,8 @@ class Site:
         pages = "".join(self.part("print_page", title=esc(title), content=content) for title, content in rendered)
         toc = "".join(self.part("toc_item", label=self.ui(f"nav.{t}")) for t in tabs)
         return self.fill(template, lang=self.lang, title=esc(f"{self.p.name} · export"), project=esc(self.p.name),
-                         theme_css=self.theme_css, base_css=(TEMPLATES / "base.css").read_text(encoding="utf-8"),
-                         base_js=(TEMPLATES / "base.js").read_text(encoding="utf-8"), updated=self.updated(), toc=toc, pages=pages)
+                         theme_css=self.theme_css, base_css=self.base_css,
+                         base_js=self.base_js, updated=self.updated(), toc=toc, pages=pages)
 
 
 # --------------------------------------------------------------------------- commands
@@ -1810,8 +1576,9 @@ def build_parser():
 
 def main(argv=None):
     logging.basicConfig(level=logging.INFO, format="%(message)s", stream=sys.stderr)
-    args = build_parser().parse_args(argv)
     try:
+        core.ensure()  # a missing shared/ is a DataError (exit 2), never a raw ImportError
+        args = build_parser().parse_args(argv)
         return args.handler(args)
     except DataError as exc:
         log.error("%s", exc)

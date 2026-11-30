@@ -16,6 +16,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 SKILL = REPO / "skills" / "solution-artifact"
+SHARED = REPO / "shared"  # plugin-root core: artifact_core.py, themes/, i18n/, shared templates
 FIXTURE = SKILL / "examples" / "sample-project" / "docs" / "artifact"
 sys.path.insert(0, str(SKILL / "scripts"))
 
@@ -72,7 +73,7 @@ def embedded_fonts(document):
     return [base64.b64decode(data) for data in re.findall(r'url\("data:font/woff2;base64,([A-Za-z0-9+/=]+)"\)', document)]
 
 
-THEME_FONTS = sorted(p.read_bytes() for p in (SKILL / "themes" / "fonts").glob("*.woff2"))
+THEME_FONTS = sorted(p.read_bytes() for p in (SHARED / "themes" / "fonts").glob("*.woff2"))
 
 
 def luminance(rgb):
@@ -626,8 +627,8 @@ class I18nTests(FixtureCase):
         self.assertEqual(entries, {"UC-01": "stale", "C1": "missing"})
 
     def test_ui_catalogs_have_same_keys(self):
-        en = json.loads((SKILL / "i18n" / "en.json").read_text(encoding="utf-8"))
-        th = json.loads((SKILL / "i18n" / "th.json").read_text(encoding="utf-8"))
+        en = json.loads((SHARED / "i18n" / "en.json").read_text(encoding="utf-8"))
+        th = json.loads((SHARED / "i18n" / "th.json").read_text(encoding="utf-8"))
         self.assertEqual(set(en), set(th))
 
 
@@ -881,7 +882,7 @@ class ArchViewTests(FixtureCase):
 
 class Tab1LayoutTests(FixtureCase):
     def test_id_references_never_wrap_and_crud_table_has_its_own_row(self):
-        css = (SKILL / "templates" / "base.css").read_text(encoding="utf-8")
+        css = (SHARED / "templates" / "base.css").read_text(encoding="utf-8")
         self.assertRegex(css, r"\.ref[^{]*\{[^}]*white-space:\s*nowrap")
         template = (SKILL / "templates" / "tab1.html").read_text(encoding="utf-8")
         crud_at, impact_at = template.index("t1.crud"), template.index("t1.impact")
@@ -944,15 +945,15 @@ class TabBarTests(FixtureCase):
         disabled = re.search(r'<span class="tab disabled".*?</svg></span>', text, re.S).group(0)
         self.assertIn("tab-lock", disabled)
         self.assertIn('title="Not created yet', disabled)
-        css = (SKILL / "templates" / "base.css").read_text(encoding="utf-8")
+        css = (SHARED / "templates" / "base.css").read_text(encoding="utf-8")
         self.assertNotRegex(css, r"\.tab[^{]*\{[^}]*line-through")
 
     def test_header_is_sticky_and_tab_states_use_theme_tokens(self):
-        css = (SKILL / "templates" / "base.css").read_text(encoding="utf-8")
+        css = (SHARED / "templates" / "base.css").read_text(encoding="utf-8")
         self.assertRegex(css, r"\.top \{[^}]*position: sticky")
         for token in ("--tab-bg", "--tab-hover-bg", "--tab-active-bg", "--tab-active-fg", "--tab-disabled-fg", "--focus-ring"):
             self.assertIn(token, css)
-            self.assertIn(token + ":", (SKILL / "themes" / "anthropic.css").read_text(encoding="utf-8"))
+            self.assertIn(token + ":", (SHARED / "themes" / "anthropic.css").read_text(encoding="utf-8"))
         self.assertIn("a.tab:hover", css)
         self.assertIn(".tab:focus-visible", css)
 
@@ -968,7 +969,7 @@ class DiagramViewerTests(FixtureCase):
             buttons = re.findall(r'<button type="button" class="expand" aria-label="Expand diagram[^"]*">', text)
             with self.subTest(page=name):
                 self.assertEqual(len(buttons), figures)
-                self.assertIn("cursor: zoom-in", (SKILL / "templates" / "base.css").read_text(encoding="utf-8"))
+                self.assertIn("cursor: zoom-in", (SHARED / "templates" / "base.css").read_text(encoding="utf-8"))
         self.assertGreater(sum(t.count('class="expand"') for t in self.pages().values()), 20)
 
     def test_diagrams_in_collapsed_details_and_hidden_fragments_are_covered(self):
@@ -988,14 +989,14 @@ class DiagramViewerTests(FixtureCase):
                     self.assertIn(f'data-viewer="{control}"', text)
 
     def test_viewer_script_handles_keyboard_wheel_pointer_focus_and_avoids_popups(self):
-        js = (SKILL / "templates" / "base.js").read_text(encoding="utf-8")
+        js = (SHARED / "templates" / "base.js").read_text(encoding="utf-8")
         for needle in ("Escape", "wheel", "pointerdown", "pointermove", "lastTrigger.focus()", "viewer-stage", "data-compare", "syncZoom", "syncPan"):
             self.assertIn(needle, js)
         self.assertNotIn("window.open", js)
         self.assertNotRegex(js, r"(?<!try \{ )requestFullscreen\(")
 
     def test_print_css_hides_the_viewer_and_print_export_has_no_buttons(self):
-        css = (SKILL / "templates" / "base.css").read_text(encoding="utf-8")
+        css = (SHARED / "templates" / "base.css").read_text(encoding="utf-8")
         print_block = css.split("@media print")[1].split("@media (max-width")[0]
         self.assertIn(".expand", print_block)
         self.assertIn(".viewer", print_block)
@@ -1005,7 +1006,7 @@ class DiagramViewerTests(FixtureCase):
         self.assertNotIn('id="viewer"', document)
 
     def test_viewer_uses_theme_tokens_only(self):
-        theme = (SKILL / "themes" / "anthropic.css").read_text(encoding="utf-8")
+        theme = (SHARED / "themes" / "anthropic.css").read_text(encoding="utf-8")
         for token in ("--viewer-bg", "--viewer-fg", "--viewer-btn-bg"):
             self.assertIn(token + ":", theme)
 
@@ -1049,16 +1050,16 @@ class ConceptIndexTests(FixtureCase):
         self.assertEqual(re.findall(r'<article class="card blk" id="(C\d)"', main_col), ["C1", "C2", "C3"])
 
     def test_scrollspy_script_uses_intersection_observer_with_a_scroll_fallback(self):
-        js = (SKILL / "templates" / "base.js").read_text(encoding="utf-8")
+        js = (SHARED / "templates" / "base.js").read_text(encoding="utf-8")
         self.assertIn("IntersectionObserver", js)
         self.assertIn('"scroll"', js)
         self.assertIn("aria-current", js)
-        css = (SKILL / "templates" / "base.css").read_text(encoding="utf-8")
+        css = (SHARED / "templates" / "base.css").read_text(encoding="utf-8")
         self.assertIn(".side a.active", css)
         self.assertIn("scroll-margin-top", css)
 
     def test_tab4_sidebar_gets_the_same_highlight_and_stacks_on_phones(self):
-        css = (SKILL / "templates" / "base.css").read_text(encoding="utf-8")
+        css = (SHARED / "templates" / "base.css").read_text(encoding="utf-8")
         phone = css.split("@media (max-width: 760px)")[1]
         self.assertIn(".split { flex-direction: column; }", phone)
         self.assertIn("position: static", phone)
@@ -1359,11 +1360,11 @@ class PairCompareTests(FixtureCase):
             self.assertGreater(pair.index('class="expand-both"'), pair.rindex('<div class="pair-side">'))
             self.assertEqual(pair.count('<div class="pair-side">'), 2)
         self.assertEqual(len(re.findall(r'class="expand-both"', text)), 9)
-        css = (SKILL / "templates" / "base.css").read_text(encoding="utf-8")
+        css = (SHARED / "templates" / "base.css").read_text(encoding="utf-8")
         self.assertRegex(css, r"\.expand-both \{[^}]*grid-column: 1 / -1; justify-self: end;")
 
     def test_pairs_stack_below_1500px_and_viewer_stacks_in_portrait(self):
-        css = (SKILL / "templates" / "base.css").read_text(encoding="utf-8")
+        css = (SHARED / "templates" / "base.css").read_text(encoding="utf-8")
         self.assertIn("@media (max-width: 1500px) { .ba-cols { grid-template-columns: 1fr; } }", css)
         self.assertIn('.viewer-panes[data-layout="stack"] { flex-direction: column; }', css)
 
@@ -1427,10 +1428,10 @@ class CompareLayoutToggleTests(FixtureCase):
             self.assertIn(label, text)
 
     def test_script_remembers_the_choice_in_try_catch_and_refits(self):
-        js = (SKILL / "templates" / "base.js").read_text(encoding="utf-8")
+        js = (SHARED / "templates" / "base.js").read_text(encoding="utf-8")
         self.assertIn("ga-viewer-layout", js)
         self.assertRegex(js, r"try \{[^}]*localStorage\.setItem\(LAYOUT_KEY")
-        self.assertIn("data-layout", (SKILL / "templates" / "base.css").read_text(encoding="utf-8"))
+        self.assertIn("data-layout", (SHARED / "templates" / "base.css").read_text(encoding="utf-8"))
         self.assertRegex(js, r"function applyLayout\(refit\)")
 
     @unittest.skipUnless(sync.find_browser(), "needs headless Edge or Chrome")
@@ -1477,7 +1478,7 @@ class ConceptPlainTests(FixtureCase):
         block = self.block()
         self.assertIn("When a lead changes a status, everyone sees it within seconds instead of waiting for the weekly sheet.", block)
         self.assertIn("In one line", block)
-        css = (SKILL / "templates" / "base.css").read_text(encoding="utf-8")
+        css = (SHARED / "templates" / "base.css").read_text(encoding="utf-8")
         self.assertRegex(css, r"\.oneline p?[^{]*\{[^}]*font-size: (?:2\d|3\d)px")
 
     def test_three_row_before_now_why_card(self):
@@ -1526,7 +1527,7 @@ class ConceptPlainTests(FixtureCase):
 
 class OptionCardContrastTests(FixtureCase):
     def test_option_card_css_uses_surface_and_normal_text(self):
-        css = (SKILL / "templates" / "base.css").read_text(encoding="utf-8")
+        css = (SHARED / "templates" / "base.css").read_text(encoding="utf-8")
         self.assertRegex(css, r"\.opt\.chosen, \.opt\.open, \.opt\.deferred, \.opt\.rejected \{ background: var\(--surface\); color: var\(--fg\); \}")
         self.assertRegex(css, r"\.opt\.chosen \{ border: 2px solid var\(--chosen-bd\); \}")
 
@@ -1553,7 +1554,7 @@ document.querySelectorAll('.opt, .opt .badge').forEach(function(el){
 
 class LayoutRuleTests(FixtureCase):
     def test_concept_block_is_header_then_full_width_diagram_then_text(self):
-        css = (SKILL / "templates" / "base.css").read_text(encoding="utf-8")
+        css = (SHARED / "templates" / "base.css").read_text(encoding="utf-8")
         self.assertRegex(css, r"\.blk \{ display: flex; flex-direction: column;")
         self.assertRegex(css, r"\.blk \.tx \{[^}]*max-width: 70ch")
         run("render", str(self.dir))
@@ -1564,12 +1565,12 @@ class LayoutRuleTests(FixtureCase):
         self.assertIn("<h2>", block.split('<div class="dg">')[0])
 
     def test_diagram_frames_fill_the_column_up_to_natural_width(self):
-        css = (SKILL / "templates" / "base.css").read_text(encoding="utf-8")
+        css = (SHARED / "templates" / "base.css").read_text(encoding="utf-8")
         self.assertRegex(css, r"\.diagram-frame \{[^}]*width: 100%")
         self.assertRegex(css, r"\.diagram-frame > svg \{[^}]*width: 100%[^}]*cursor: zoom-in")
 
     def test_decision_option_grid_is_at_least_280px_and_wireframes_are_expandable(self):
-        css = (SKILL / "templates" / "base.css").read_text(encoding="utf-8")
+        css = (SHARED / "templates" / "base.css").read_text(encoding="utf-8")
         self.assertIn("minmax(280px, 1fr)); gap: 12px; margin: 10px 0; }", css)
         run("render", str(self.dir))
         text = tab_page(self.dir, "tab2")
@@ -1602,7 +1603,7 @@ class FilesChangedTests(FixtureCase):
         self.assertRegex(card, r'<span class="badge changed"><span aria-hidden="true">&rarr;</span>')
 
     def test_removed_file_path_is_struck_through_by_css_class(self):
-        css = (SKILL / "templates" / "base.css").read_text(encoding="utf-8")
+        css = (SHARED / "templates" / "base.css").read_text(encoding="utf-8")
         self.assertRegex(css, r"\.file-removed code \{[^}]*line-through")
         self.assertIn('class="file-removed"', self.card("CMP-CRON"))
 
@@ -1733,9 +1734,19 @@ class BrowserCdpTests(unittest.TestCase):
         artifact = cls.tmp / "artifact"
         shutil.copytree(FIXTURE, artifact, ignore=shutil.ignore_patterns("build"))
         run("render", str(artifact))
+        standalone = cls.tmp / "standalone"
+        standalone.mkdir()
+        for script_rel, fixture_rel, out_name in (
+            ("skills/signoff-artifact/scripts/signoff_sync.py", "skills/signoff-artifact/examples/sample-signoff/signoff.json", "signoff.html"),
+            ("skills/skill-eval-artifact/scripts/skill_eval_sync.py", "skills/skill-eval-artifact/examples/sample-skill-eval/skill-eval.json", "skill-eval.html"),
+        ):
+            rendered = subprocess.run([sys.executable, str(REPO / script_rel), "render", str(REPO / fixture_rel), "-o", str(standalone / out_name)],
+                                      capture_output=True, text=True, encoding="utf-8", timeout=60)
+            if rendered.returncode != 0:
+                raise AssertionError(f"failed to render standalone {out_name}: {rendered.stderr[-500:]}")
         shots = Path(os.environ.get("CDP_SHOTS_DIR") or cls.tmp / "shots")
         script = REPO / "tests" / "browser" / "cdp_check.mjs"
-        done = subprocess.run(["node", str(script), "--browser", sync.find_browser(), "--pages", str(artifact / "build"), "--shots", str(shots)],
+        done = subprocess.run(["node", str(script), "--browser", sync.find_browser(), "--pages", str(artifact / "build"), "--shots", str(shots), "--standalone", str(standalone)],
                               capture_output=True, text=True, encoding="utf-8", timeout=300)
         line = next((ln for ln in reversed(done.stdout.splitlines()) if ln.startswith("RESULT:")), None)
         if line is None:
@@ -1774,6 +1785,12 @@ class BrowserCdpTests(unittest.TestCase):
     def test_thai_glyphs_render_and_nothing_overflows(self):
         self.assert_group("thai.", 2 + 12)
 
+    def test_standalone_signoff_page_checks(self):
+        self.assert_group("standalone.signoff.", 6 + 4)  # overflow (360/390/desktop x 2 tabs) + hamburger + details + lang + desktop index
+
+    def test_standalone_skill_eval_page_checks(self):
+        self.assert_group("standalone.skill_eval.", 3 + 5)  # overflow (360/390/desktop) + table toggle + hamburger + details + lang + desktop tables
+
     def test_screenshots_were_saved(self):
         self.assertGreaterEqual(len(self.shots), 15)
         for shot in self.shots:
@@ -1788,7 +1805,7 @@ class MobileTableTests(FixtureCase):
         for name, text in self.pages().items():
             with self.subTest(page=name):
                 self.assertEqual(text.count("<table"), len(re.findall(r'<div class="table-wrap[^"]*"><table', text)))
-        css = (SKILL / "templates" / "base.css").read_text(encoding="utf-8")
+        css = (SHARED / "templates" / "base.css").read_text(encoding="utf-8")
         self.assertRegex(css, r"\.table-wrap \{[^}]*overflow-x: auto")
 
     def test_key_tables_have_a_compact_item_card_view_for_narrow_screens(self):
@@ -1799,7 +1816,7 @@ class MobileTableTests(FixtureCase):
             for card in re.findall(r'<article class="item-card">.*?</article>', pages[page], re.S):
                 self.assertIn('<header class="item-head">', card)
                 self.assertIn('<span class="item-title">', card)
-        css = (SKILL / "templates" / "base.css").read_text(encoding="utf-8")
+        css = (SHARED / "templates" / "base.css").read_text(encoding="utf-8")
         phone = css.split("@media (max-width: 640px)")[1].split("\n}\n")[0]
         for needle in (".tbl-normal { display: none; }", ".item-cards", 'html[data-table-view="cards"]'):
             self.assertIn(needle, phone)
@@ -1809,12 +1826,12 @@ class MobileTableTests(FixtureCase):
         text = self.pages()["tab1"]
         self.assertIn('<table class="crud-table">', text)  # same treatment as the other tables: normal table inside .tbl-normal
         self.assertIn('class="tblset tblset-crud-table"', text)
-        css = (SKILL / "templates" / "base.css").read_text(encoding="utf-8")
+        css = (SHARED / "templates" / "base.css").read_text(encoding="utf-8")
         self.assertNotIn(".crud-table th:first-child", css)
         self.assertNotRegex(css, r"\.crud-table \{ min-width")
 
     def test_width_audit_rules(self):
-        css = (SKILL / "templates" / "base.css").read_text(encoding="utf-8")
+        css = (SHARED / "templates" / "base.css").read_text(encoding="utf-8")
         for rule in (r"\.card[^{]*\{[^}]*min-width: 0", r"overflow-wrap: anywhere", r"svg[^{]*\{[^}]*max-width: 100%", r"body \{[^}]*overflow-x: clip",
                      r"\.nav \{[^}]*overflow-x: auto"):
             self.assertRegex(css, rule)
@@ -1853,7 +1870,7 @@ class FlipTableTests(FixtureCase):
         self.assertEqual(pages["tab5"].count('<table class="flip">'), 2)  # only the dictionary column tables, not the sample rows
 
     def test_css_flips_only_on_narrow_screens_with_snap_sticky_label_and_fade(self):
-        css = (SKILL / "templates" / "base.css").read_text(encoding="utf-8")
+        css = (SHARED / "templates" / "base.css").read_text(encoding="utf-8")
         wide = css.split("@media (max-width: 640px)")[0]
         self.assertRegex(wide, r"\.tbl-flip \{ display: none; \}")
         self.assertRegex(wide, r"\.view-toggle \{ display: none; \}")
@@ -1865,7 +1882,7 @@ class FlipTableTests(FixtureCase):
         self.assertIn("body.print .tbl-flip", css)
 
     def test_script_remembers_the_choice_globally_in_try_catch(self):
-        js = (SKILL / "templates" / "base.js").read_text(encoding="utf-8")
+        js = (SHARED / "templates" / "base.js").read_text(encoding="utf-8")
         self.assertIn("ga-table-view", js)
         self.assertRegex(js, r"try \{[^}]*localStorage\.setItem\(TABLE_VIEW_KEY")
         self.assertIn("flip-scroll", js)
@@ -1947,8 +1964,8 @@ class ItemNameFirstTests(FixtureCase):
         self.assertEqual(self.plain(re.search(r'<footer class="item-foot">.*?</footer>', status, re.S).group(0)), "Nullable: no · Default: on_track")
 
     def test_description_label_in_both_languages_and_no_old_labels(self):
-        en = json.loads((SKILL / "i18n" / "en.json").read_text(encoding="utf-8"))
-        th = json.loads((SKILL / "i18n" / "th.json").read_text(encoding="utf-8"))
+        en = json.loads((SHARED / "i18n" / "en.json").read_text(encoding="utf-8"))
+        th = json.loads((SHARED / "i18n" / "th.json").read_text(encoding="utf-8"))
         self.assertEqual((en["col.description"], th["col.description"]), ("Description", "คำอธิบาย"))
         for gone in ("col.id", "col.summary", "col.details", "t1.via"):
             self.assertNotIn(gone, en)
@@ -1957,7 +1974,7 @@ class ItemNameFirstTests(FixtureCase):
 
 class StickyLabelColumnTests(FixtureCase):
     def css(self):
-        return (SKILL / "templates" / "base.css").read_text(encoding="utf-8")
+        return (SHARED / "templates" / "base.css").read_text(encoding="utf-8")
 
     def test_flip_table_has_no_gap_around_the_sticky_label_column(self):
         css = self.css()
@@ -1967,7 +1984,7 @@ class StickyLabelColumnTests(FixtureCase):
         self.assertRegex(narrow, r'table\.flip th\[scope="row"\], table\.flip th\.flip-corner \{[^}]*position: sticky; left: -2px; padding-left: 10px; z-index: 3;[^}]*background-color: var\(--surface-alt\)')
         self.assertRegex(narrow, r"table\.flip th\[scope=\"row\"\]::before[^}]*left: -8px[^}]*background: inherit")
         self.assertIn("var(--sticky-shadow)", narrow)  # a hard edge so scrolled content visibly slides under the label column
-        self.assertIn("--sticky-shadow:", (SKILL / "themes" / "anthropic.css").read_text(encoding="utf-8"))
+        self.assertIn("--sticky-shadow:", (SHARED / "themes" / "anthropic.css").read_text(encoding="utf-8"))
 
     def test_label_cells_are_opaque_and_above_the_item_cells(self):
         narrow = self.css().split("@media (max-width: 640px)")[-1]
@@ -1981,13 +1998,13 @@ class HeaderTests(FixtureCase):
         header = text.split('<header class="top">')[1].split("</header>")[0]
         self.assertEqual(header.count('class="pill"'), 0)
         self.assertNotRegex(en_plain(header), r"\d+ (open|decided)")
-        en = json.loads((SKILL / "i18n" / "en.json").read_text(encoding="utf-8"))
-        th = json.loads((SKILL / "i18n" / "th.json").read_text(encoding="utf-8"))
+        en = json.loads((SHARED / "i18n" / "en.json").read_text(encoding="utf-8"))
+        th = json.loads((SHARED / "i18n" / "th.json").read_text(encoding="utf-8"))
         self.assertNotIn("t2.counts", en)
         self.assertNotIn("t2.counts", th)
 
     def test_css_hides_the_bar_with_a_transform_and_respects_focus_and_reduced_motion(self):
-        css = (SKILL / "templates" / "base.css").read_text(encoding="utf-8")
+        css = (SHARED / "templates" / "base.css").read_text(encoding="utf-8")
         self.assertRegex(css, r"\.top \{[^}]*transition: transform")
         self.assertRegex(css, r"\.top\.is-hidden \{ transform: translateY\(-100%\); \}")
         self.assertIn(".top:focus-within { transform: none; }", css)
@@ -1996,7 +2013,7 @@ class HeaderTests(FixtureCase):
         self.assertRegex(css, r"\.side \{[^}]*top: calc\(var\(--header-h, 0px\) \+ 12px\)")
 
     def test_script_hides_on_scroll_down_shows_on_scroll_up_with_pins(self):
-        js = (SKILL / "templates" / "base.js").read_text(encoding="utf-8")
+        js = (SHARED / "templates" / "base.js").read_text(encoding="utf-8")
         for needle in ("is-hidden", "passive: true", "requestAnimationFrame", "pinUntil", "delta > 8", "delta < -8", "--header-h"):
             self.assertIn(needle, js)
         self.assertRegex(js, r"viewerOpen\(\)[^;]*header\.contains\(document\.activeElement\)")
@@ -2034,7 +2051,7 @@ class CrudTableTests(FixtureCase):
         self.assertEqual(len(gap_cells), 2)  # normal table + flipped table
         self.assertTrue(all('class="badge changed"' in c and en_plain(c) == "Gap" for c in gap_cells))
         self.assertRegex(block, r'<div class="item-line gap"><span class="item-label"><span data-l="en">Delete</span>')
-        css = (SKILL / "templates" / "base.css").read_text(encoding="utf-8")
+        css = (SHARED / "templates" / "base.css").read_text(encoding="utf-8")
         self.assertRegex(css, r"\.item-line\.gap \{[^}]*background: var\(--changed-bg\)")
 
     def test_flipped_view_has_one_entity_per_column_and_crud_rows(self):
@@ -2056,7 +2073,7 @@ class CrudTableTests(FixtureCase):
 
     def test_thai_labels_for_the_badges(self):
         text = self.tab1()
-        self.assertIn("ช่องว่าง", json.dumps(json.loads((SKILL / "i18n" / "th.json").read_text(encoding="utf-8")), ensure_ascii=False))
+        self.assertIn("ช่องว่าง", json.dumps(json.loads((SHARED / "i18n" / "th.json").read_text(encoding="utf-8")), ensure_ascii=False))
         self.assertIn("n/a", text)
 
 class StepChangeTests(FixtureCase):
@@ -2160,7 +2177,7 @@ class StepChangeTests(FixtureCase):
         self.assertEqual(artifact_sync.STEP_STYLE["changed"][0], "#B87800")
 
     def test_viewer_can_show_the_legend_and_keeps_the_marked_svg(self):
-        js = (SKILL / "templates" / "base.js").read_text(encoding="utf-8")
+        js = (SHARED / "templates" / "base.js").read_text(encoding="utf-8")
         self.assertIn("viewer-legend", js)
         base = (SKILL / "templates" / "_base.html").read_text(encoding="utf-8")
         self.assertIn('id="viewer-legend"', base)
@@ -2556,7 +2573,7 @@ class RunModeDocsTests(unittest.TestCase):
 class TemplateHygieneTests(unittest.TestCase):
     def test_templates_have_no_hex_colors_or_font_names(self):
         offenders = []
-        for path in (SKILL / "templates").iterdir():
+        for path in [*(SKILL / "templates").iterdir(), *(SHARED / "templates").iterdir()]:
             text = path.read_text(encoding="utf-8")
             for pattern in (r"#[0-9a-fA-F]{3,8}\b", r"\brgba?\(", r"(?i)font-family:(?!\s*var\()", r"(?i)\b(inter|georgia|arial|helvetica|segoe|serif)\b"):
                 offenders += [f"{path.name}: {m.group(0)}" for m in re.finditer(pattern, text)]
@@ -2570,6 +2587,210 @@ class TemplateHygieneTests(unittest.TestCase):
             self.assertEqual(data["name"], "generate-artifact")
         self.assertEqual(agy_plugin["version"], claude_plugin["version"])
         self.assertEqual(claude_mp["plugins"][0]["source"], "./")
+
+
+# --------------------------------------------------------------------------- shared/ core (plugin root)
+
+sys.path.insert(0, str(SHARED))
+import artifact_core as core  # noqa: E402
+
+
+def hex_rgb(hex_color):
+    return tuple(int(hex_color[i:i + 2], 16) for i in (1, 3, 5))
+
+
+class SharedLayoutTests(unittest.TestCase):
+    def test_migrated_assets_live_only_in_shared(self):
+        for rel in ("themes/anthropic.css", "templates/_standalone.html", "templates/_parts.html", "templates/base.css",
+                    "templates/base.js", "i18n/en.json", "i18n/th.json", "themes/fonts/inter.woff2"):
+            self.assertTrue((SHARED / rel).is_file(), rel)
+            self.assertFalse((SKILL / rel).exists(), f"duplicate left under the skill: {rel}")
+        self.assertTrue((SHARED / "artifact_core.py").is_file())
+        for solution_only in ("_base.html", "print.html", "intent.html", "tab1.html", "tab5.html"):
+            self.assertTrue((SKILL / "templates" / solution_only).is_file(), solution_only)
+
+    def test_semantic_status_tokens_meet_wcag_on_the_page_background(self):
+        css = (SHARED / "themes" / "anthropic.css").read_text(encoding="utf-8")
+        page = hex_rgb(re.search(r"--bg:\s*(#[0-9A-Fa-f]{6})", css).group(1))
+        for status in ("pass", "block", "inconclusive", "concern"):
+            bg, bd, fg = (hex_rgb(re.search(rf"--{status}-{part}:\s*(#[0-9A-Fa-f]{{6}})", css).group(1)) for part in ("bg", "bd", "fg"))
+            self.assertGreaterEqual(contrast(fg, bg), 7, f"{status} text on its chip must reach AAA")
+            self.assertGreaterEqual(contrast(fg, page), 7, f"{status} text on the page must reach AAA")
+            self.assertGreaterEqual(contrast(bd, page), 3, f"{status} border on the page must reach 3:1")
+
+    def test_status_chips_carry_a_non_color_cue(self):
+        base = (SHARED / "templates" / "base.css").read_text(encoding="utf-8")
+        markers = {status: re.search(rf"\.st-{status}::before \{{ content: \"([^\"]+)\"", base) for status in ("pass", "block", "inconclusive", "concern")}
+        self.assertTrue(all(markers.values()), markers)
+        self.assertEqual(len({m.group(1) for m in markers.values()}), 4, "each status has its own marker")
+        styles = {status: re.search(rf"\.st-{status} \{{[^}}]*border-style: (\w+)", base) for status in ("pass", "block", "inconclusive", "concern")}
+        self.assertEqual(len({m.group(1) for m in styles.values()}), 4, "each status has its own border style")
+
+
+class CoreHelperTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+
+    def test_read_json_reports_bad_json_and_wrong_shapes(self):
+        bad = self.tmp / "bad.json"
+        bad.write_text("{oops", encoding="utf-8")
+        with self.assertRaisesRegex(core.DataError, "invalid JSON"):
+            core.read_json(bad)
+        bad.write_text("[]", encoding="utf-8")
+        with self.assertRaisesRegex(core.DataError, "top level must be a JSON object"):
+            core.read_json(bad)
+        bad.write_text('{"items": [1]}', encoding="utf-8")
+        with self.assertRaisesRegex(core.DataError, "list of objects"):
+            core.read_json(bad, ["items"])
+        self.assertEqual(core.read_json(self.tmp / "absent.json", ["items"]), {"items": []})
+
+    def test_safe_url_takes_an_allowed_host_list(self):
+        self.assertTrue(core.safe_url("https://example.org/a", ("example.org",)))
+        self.assertFalse(core.safe_url("https://example.org/a"))
+        self.assertTrue(core.safe_url("https://claude.ai/x"))
+        for url in ("javascript:alert(1)", "https://claude.ai\\@evil.example/", "https://claude.ai:444/", " https://claude.ai/", None):
+            self.assertFalse(core.safe_url(url), url)
+
+    def test_resolve_rel_path_is_workspace_confined(self):
+        root = self.tmp / "ws"
+        (root / "sub").mkdir(parents=True)
+        (root / "sub" / "t.md").write_text("x", encoding="utf-8")
+        self.assertEqual(core.resolve_rel_path(root, "sub/t.md"), (root / "sub" / "t.md").resolve())
+        self.assertIsNotNone(core.resolve_rel_path(root, "sub/not-yet-written.json"), "the target need not exist")
+        for bad in ("../x", "sub/../../x", "/etc/passwd", "C:/Windows/win.ini", "C:win.ini", "sub\\t.md", "..\\x", "javascript:alert(1)",
+                    "file:///x", "https://example.org/x", "//host/share", "", "  ", " sub/t.md", "sub/\x00t", "~/x", None, 5):
+            self.assertIsNone(core.resolve_rel_path(root, bad), repr(bad))
+
+    def test_resolve_rel_path_refuses_a_symlink_that_leaves_the_workspace(self):
+        root, outside = self.tmp / "ws", self.tmp / "outside"
+        root.mkdir()
+        outside.mkdir()
+        try:
+            (root / "link").symlink_to(outside, target_is_directory=True)
+        except (OSError, NotImplementedError):
+            self.skipTest("symlinks not permitted here (inconclusive, not passed)")
+        self.assertIsNone(core.resolve_rel_path(root, "link/secret.txt"))
+
+    def test_resolve_rel_path_returns_none_on_a_symlink_loop(self):
+        root = self.tmp / "ws"
+        root.mkdir()
+        with mock.patch.object(Path, "resolve", side_effect=[root, RuntimeError("Symlink loop")]):
+            self.assertIsNone(core.resolve_rel_path(root, "loop/file"))
+        try:
+            (root / "loop").symlink_to(root / "loop")
+        except (OSError, NotImplementedError):
+            return  # real loop not creatable here; the mocked RuntimeError above still ran
+        self.assertIsNone(core.resolve_rel_path(root, "loop/file"))
+
+    def test_sanitize_svg_and_finding_live_in_the_core(self):
+        clean, problems = core.sanitize_svg('<svg xmlns="http://www.w3.org/2000/svg"><script>x()</script><rect onclick="x()" width="1" height="1"/></svg>')
+        self.assertNotIn("script", clean)
+        self.assertNotIn("onclick", clean)
+        self.assertEqual(len(problems), 2)
+        self.assertEqual(str(core.Finding("error", "c", "w", "m")).split()[0], "[ERROR]")
+        self.assertIs(sync.sanitize_svg, core.sanitize_svg)
+        self.assertIs(sync.Finding, core.Finding)
+        self.assertIs(sync.DataError, core.DataError)
+
+    def test_load_theme_custom_css_replaces_the_stylesheet(self):
+        theme = self.tmp / "mine.css"
+        theme.write_text(":root { --accent: #123456; }", encoding="utf-8")
+        css = core.load_theme(str(theme))
+        self.assertEqual(css, ":root { --accent: #123456; }")
+        self.assertNotIn("--pass-bg", css, "a custom theme replaces the default, it is never merged with it")
+        default = core.load_theme("anthropic", "local")
+        self.assertIn("--pass-bg", default)
+        self.assertIn("data:font/woff2;base64,", default)
+        self.assertNotIn('url("fonts/', default)
+        google = core.load_theme("anthropic", "google")
+        self.assertNotIn("data:font/woff2;base64,", google)
+        self.assertIn("fonts.googleapis.com", google)
+
+    def test_missing_theme_raises_data_error_and_the_cli_exits_2(self):
+        with self.assertRaisesRegex(core.DataError, "theme 'nope' not found. Available: anthropic"):
+            core.load_theme("nope")
+        with self.assertRaisesRegex(core.DataError, "fonts mode"):
+            core.load_theme("anthropic", "cdn")
+        self.assertEqual(run("render", str(FIXTURE), "--theme", "nope", "--dry-run")[0], 2)
+
+    def test_i18n_diff_and_flatten_text_are_generic(self):
+        text = core.flatten_text({"id": "X", "title": "T", "files": {"title": "no"}, "steps": [{"text": "s"}], "opts": [{"title": "o"}]},
+                                 {"title", "text"}, {"files"})
+        self.assertEqual(text, {"title": "T", "steps.0.text": "s", "opts.0.title": "o"})
+        entries = {"A": {"title": "T"}, "B": {"title": "U"}, "C": {"title": "V"}, "D": {"title": " "}}
+        th = {"B": {"source_hash": "old", "text": {"title": "ยู"}}, "C": {"source_hash": core.source_hash({"title": "V"}), "text": {"title": "วี"}},
+              "D": {"source_hash": core.source_hash({"title": " "}), "text": {}}}
+        self.assertEqual([(k, s) for k, s, _ in core.i18n_diff(entries, th)], [("A", "missing"), ("B", "stale")])
+
+    def test_bilingual_helpers_escape_and_fall_back_to_english(self):
+        self.assertEqual(core.bi("<b>", None), '<span data-l="en">&lt;b&gt;</span><span data-l="th">&lt;b&gt;</span>')
+        self.assertIn('<div data-l="th">ไทย</div>', core.bi("en", "ไทย", block=True))
+        with self.assertRaisesRegex(core.DataError, "UI string 'x' is missing"):
+            core.ui({}, {}, "x")
+        self.assertEqual(core.tx({}, {}, "K", "p"), "")
+        self.assertIn("ไทย", core.tx({"K": {"p": "en"}}, {"K": {"text": {"p": "ไทย"}}}, "K", "p"))
+
+    def test_standalone_shell_has_header_language_toggle_content_and_no_tab_bar(self):
+        renderer = core.Renderer()
+        page = renderer.standalone_page(title="T <1>", heading="Head & co", subtitle="sub", links='<a href="x.html">x</a>',
+                                        content="<section>BODY</section>", footer="foot")
+        self.assertTrue(page.startswith("<!doctype html>"))
+        self.assertIn("<title>T &lt;1&gt;</title>", page)
+        self.assertIn("Head &amp; co", page)
+        self.assertIn("<section>BODY</section>", page)
+        self.assertIn('data-set-lang="en"', page)
+        self.assertIn('data-set-lang="th"', page)
+        self.assertIn("--pass-bg:", page, "the theme is inlined")
+        self.assertNotIn('class="nav"', page)
+        self.assertNotIn("{{", page)
+        self.assertEqual(re.findall(r"""<(?:script|link|img|iframe)[^>]*(?:src|href)=["']https?://""", page), [])
+
+    def test_renderer_table_set_renders_table_flip_and_cards(self):
+        renderer = core.Renderer()
+        rows = [{"cells": ["a", ("b", "k")], "title": "A", "flip": [("col.tier", "x")], "body": [(None, "body")]}]
+        out = renderer.table_set("demo", ["col.usecase", "col.tier"], rows)
+        self.assertIn("<td>a</td>", out)
+        self.assertIn('<td class="k">b</td>', out)
+        self.assertIn("body", out)
+
+
+class SharedMissingTests(unittest.TestCase):
+    def test_missing_shared_is_a_clear_data_error_exit_2(self):
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, True)
+        plugin = tmp / "plugin"
+        shutil.copytree(SKILL, plugin / "skills" / "solution-artifact", ignore=shutil.ignore_patterns("examples"))
+        done = subprocess.run([sys.executable, str(plugin / "skills" / "solution-artifact" / "scripts" / "artifact_sync.py"), "validate", str(FIXTURE)],
+                              capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(done.returncode, 2, done.stderr)
+        self.assertIn("shared/ is missing", done.stderr)
+        self.assertNotIn("Traceback", done.stderr)
+        self.assertNotIn("ImportError", done.stderr)
+
+    def test_incomplete_shared_names_the_missing_assets(self):
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, True)
+        plugin = tmp / "plugin"
+        shutil.copytree(SKILL, plugin / "skills" / "solution-artifact", ignore=shutil.ignore_patterns("examples"))
+        shutil.copytree(SHARED, plugin / "shared")
+        (plugin / "shared" / "i18n" / "th.json").unlink()
+        done = subprocess.run([sys.executable, str(plugin / "skills" / "solution-artifact" / "scripts" / "artifact_sync.py"), "validate", str(FIXTURE)],
+                              capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(done.returncode, 2, done.stderr)
+        self.assertIn("i18n/th.json", done.stderr)
+
+    def test_shared_is_found_through_a_symlinked_skill(self):
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, True)
+        link = tmp / "skills" / "solution-artifact"
+        link.parent.mkdir()
+        try:
+            link.symlink_to(SKILL, target_is_directory=True)
+        except (OSError, NotImplementedError):
+            self.skipTest("symlinks not permitted here (inconclusive, not passed)")
+        self.assertEqual(core.locate_shared(link / "scripts" / "artifact_sync.py"), SHARED)
+        self.assertIsNone(core.locate_shared(tmp / "nowhere" / "a" / "b" / "c.py"))
 
 
 if __name__ == "__main__":

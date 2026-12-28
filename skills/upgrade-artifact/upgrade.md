@@ -1,0 +1,59 @@
+# Upgrade data reference
+
+Every top-level file has `"schema": "upgrade/1"`; round files do not. Ids use letters, digits, `-` and `_`. English is the source; Thai is keyed by item id in `i18n/th.json`. Copy shapes from `examples/sample-upgrade/docs/upgrade/postgres-17/`.
+
+## goal.json
+- `title`, `what`, `why`
+- `success[]`: `id`, `metric`, `now` (warning when missing), `target`, `how` (how it is measured)
+- `out_of_scope[]`: `{what}` · `diagrams[]`: `{src, caption}`
+
+## current.json
+- `summary`, `as_of` (YYYY-MM-DD), `diagrams[]`
+- `components[]`: `id`, `name`, `role`, `kind`, `specs[]`, `depends_on[] {to, flow}`, `not_applicable[] {area, reason}`, `issues[] {what}`
+  - `kind`: app, service, database, storage, queue, infrastructure, tool, external (all eight areas required); process, team (access, operations, cost required)
+- `specs[]`: `id`, `area`, `name`, `status`, `critical`, plus:
+
+| status | needs |
+|---|---|
+| `verified` | `value`, `source {type, ref}` with type `command`, `file` or `console`, and `checked {at, evidence}` |
+| `assumed` | `value`, `source` (may be `doc` or `person`), `to_find_out` |
+| `unknown` | `to_find_out`, and no `value` |
+
+  - areas: version, config, capacity, data, interfaces, access, operations, cost
+  - a `file` ref is `path:line` from the repo root, the line must exist, and each line of `checked.evidence` must appear in the file next to it
+  - `accepted {by, at, reason}`: the user's own decision to go on with a critical fact that is not verified
+- `surroundings[]`: one `{area, finding, components[]}` for each of architecture, data, integrations, infrastructure, tooling, security, process, people, cost
+
+At least one fact must be `critical`; a system part without one gives a warning. A critical fact that is not verified or accepted is a warning on its own, blocks `approve current`, and is an error once `gap.json` exists.
+
+## gap.json
+- `summary`, `diagram_before`, `diagram_after` (`{src, caption}`)
+- `changes[]`: `id`, `component`, `change` (added, changed, removed, kept)
+  - added / changed / removed: `why`, `risk` (low, medium, high), `goals[]`; also `after` unless removed; `name` when added
+  - `spec`: id of the fact that changes. The "before" value is then read from the current page; do not copy it. Without `spec`, write `before`
+  - kept: `keeps_working_check`
+- Every component needs an entry, and every goal needs a change that moves it.
+
+## work.json
+- `tasks[]`: `id`, `title`, `detail`, `changes[]`, `needs[]`, `done_when`. Every change that is not `kept` needs a task
+- `decisions[]`: `title`, `chosen`, `why`, `rejected[] {option, why_not}`
+
+## rehearsals/
+- `plan.json` `rounds[]`: `id`, `kind` (dry-run, partial, full, rollback), `environment`, `goal`, `pass_when`
+- `NN.json`: `id` (from the plan), `date`, `kind`, `environment`, `data`, `differs_from_real`, `decision`
+  - `steps[]`: `step` (deploy or rollback step id), `result` (pass, fail, skipped), `seconds`, `evidence` (pass and fail), `note` (fail and skipped)
+  - `plan` is written by the `stamp` command; never write it by hand
+  - `problems[]`: `what`, `status` (open, fixed), `fix`
+- A `dry-run` round never counts as proof or as a time estimate.
+- File names are numbers only (`01.json`). Rounds are ordered by `date`, then number.
+- Times are compared only between rounds with the same `kind`, `environment` and `data` text. Deploy estimates come only from `full` rounds.
+
+## deploy.json
+- `draft`: true while only the step list exists (the tab stays disabled); remove it for the full plan
+- `window`; `before[]`, `during[]`, `after[]`: `id`, `do`, `check`, `command`, `minutes` (a guess, used only until a rehearsal has timed the step), `tasks[]`
+  - during: `irreversible`, `not_rehearsed {reason}`
+  - after: `kind` (test, run, setup, check), `goals[]`. Every goal must be measured by at least one step
+- `rollback`: `trigger`, `steps[] {id, do, check, command}`
+
+## timing.json
+Written only by `shared/timing.py`. Never edit it or fill in times afterwards; a stage that was not timed shows "no data".

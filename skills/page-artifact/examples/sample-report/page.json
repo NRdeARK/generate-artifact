@@ -1,0 +1,116 @@
+{
+ "schema": "page/1",
+ "kind": "report",
+ "title": "Why the weekly export got slow",
+ "subtitle": "The history table grew, but the export still reads all of it every week.",
+ "tabs": [
+  {
+   "id": "findings",
+   "label": "Findings",
+   "blocks": [
+    {
+     "type": "stats",
+     "items": [
+      {
+       "value": "11 min",
+       "label": "export time now",
+       "tone": "warn"
+      },
+      {
+       "value": "4 min",
+       "label": "export time in January"
+      },
+      {
+       "value": "96%",
+       "label": "of rows read were already exported"
+      }
+     ],
+     "source": "Sample data made up for this example"
+    },
+    {
+     "type": "text",
+     "title": "What happened",
+     "body": "The export copies the whole status history each Sunday. The table has grown every month, so the job takes longer each time. Nothing is broken yet."
+    },
+    {
+     "type": "callout",
+     "tone": "warn",
+     "body": "At this pace the job runs into the Monday morning rush by June."
+    }
+   ]
+  },
+  {
+   "id": "options",
+   "label": "Options",
+   "blocks": [
+    {
+     "type": "compare",
+     "title": "Three ways to fix it",
+     "caption": "Compared on what the team said matters most.",
+     "options": [
+      {
+       "name": "Export new rows only",
+       "chosen": true,
+       "why": "Fixes the cause with little work."
+      },
+      {
+       "name": "Bigger server",
+       "why": "Buys time, but the job keeps growing."
+      },
+      {
+       "name": "Leave it",
+       "why": "It would collide with Monday traffic."
+      }
+     ],
+     "criteria": [
+      {
+       "criterion": "Time per run",
+       "values": [
+        {
+         "text": "Under 1 min",
+         "status": "ok"
+        },
+        {
+         "text": "About 6 min",
+         "status": "warn"
+        },
+        {
+         "text": "11 min and growing",
+         "status": "bad"
+        }
+       ]
+      },
+      {
+       "criterion": "Extra cost",
+       "values": [
+        "None",
+        "About 60 USD a month",
+        "None"
+       ]
+      }
+     ]
+    },
+    {
+     "type": "steps",
+     "title": "Next steps",
+     "items": [
+      {
+       "title": "Remember the last exported row",
+       "body": "Save its number after each run.",
+       "status": "done"
+      },
+      {
+       "title": "Export from that row on",
+       "body": "Try it on staging first.",
+       "status": "doing"
+      },
+      {
+       "title": "Watch two Sundays",
+       "status": "todo"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

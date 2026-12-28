@@ -1,0 +1,99 @@
+{
+ "schema": "page/1",
+ "kind": "dashboard",
+ "title": "Status Board: this week",
+ "subtitle": "Most projects are on track. Two need a decision.",
+ "tabs": [
+  {
+   "id": "overview",
+   "label": "Overview",
+   "blocks": [
+    {
+     "type": "stats",
+     "items": [
+      {
+       "value": "18",
+       "label": "projects on track",
+       "tone": "good"
+      },
+      {
+       "value": "4",
+       "label": "at risk",
+       "tone": "warn"
+      },
+      {
+       "value": "2",
+       "label": "blocked",
+       "tone": "bad"
+      },
+      {
+       "value": "24",
+       "label": "in total"
+      }
+     ],
+     "source": "Sample data made up for this example"
+    },
+    {
+     "type": "bars",
+     "title": "Updates by team",
+     "caption": "Status updates posted this week.",
+     "items": [
+      {
+       "label": "Platform",
+       "value": 42
+      },
+      {
+       "label": "Mobile",
+       "value": 31
+      },
+      {
+       "label": "Data",
+       "value": 17
+      },
+      {
+       "label": "Design",
+       "value": 9
+      }
+     ],
+     "source": "Sample data made up for this example"
+    },
+    {
+     "type": "table",
+     "title": "Needs attention",
+     "caption": "Blocked first, then at risk.",
+     "columns": [
+      "Project",
+      "State",
+      "Waiting for"
+     ],
+     "rows": [
+      [
+       "Billing move",
+       {
+        "text": "Blocked",
+        "status": "bad"
+       },
+       "A choice of provider"
+      ],
+      [
+       "New sign-in",
+       {
+        "text": "Blocked",
+        "status": "bad"
+       },
+       "Security review"
+      ],
+      [
+       "Search update",
+       {
+        "text": "At risk",
+        "status": "warn"
+       },
+       "One more test round"
+      ]
+     ]
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,12 @@
+/* Upgrade page: only what the shared kit does not already have. */
+.up-comp { display: flex; flex-direction: column; gap: 12px; padding: 20px; scroll-margin-top: calc(var(--header-h, 0px) + 12px); }
+.up-comp + .up-comp { margin-top: 4px; }
+.up-comp h3, .up-round h3 { font-size: 20px; font-weight: 600; }
+.up-comp-notes { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px 28px; font-size: 13px; }
+.up-round { display: flex; flex-direction: column; gap: 12px; padding: 20px; scroll-margin-top: calc(var(--header-h, 0px) + 12px); }
+.up-round.planned { border-style: dashed; }
+.up-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px 28px; margin: 0; font-size: 13px; }
+.up-facts dt { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--fg-muted); }
+.up-facts dd { margin: 2px 0 0; }
+.up-ready .mark { font-size: 15px; padding: 5px 14px; }
+.up-no-return { text-align: center; padding: 6px; border-block: 3px double var(--block-bd); color: var(--block-fg); font-size: 13px; font-weight: 600; }

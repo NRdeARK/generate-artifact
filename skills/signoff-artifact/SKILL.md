@@ -25,6 +25,7 @@ python skills/signoff-artifact/scripts/signoff_sync.py i18n-diff <signoff.json>
 
 ## Workflow
 
+0. Time the work: `python <plugin root>/shared/timing.py start|wait|stop <signoff.json> overview|usecases` (create the file first). Each tab and the footer show it; never edit times by hand.
 1. Read `signoff.md` for the schema, the enums and the rules.
 2. Write `signoff.json` from the evidence you have. Do not invent results. Explain each repo in plain language (what it can do now), not as commits. Walk every use case through its scenarios (good, bad, edge) and show what the user saw (screenshots for UI) and what flowed behind the scenes (a flow diagram and a step-by-step trace for API / MCP / CLI work).
 3. Put the screenshots and diagrams next to `signoff.json` (workspace-relative, 3 MB each).

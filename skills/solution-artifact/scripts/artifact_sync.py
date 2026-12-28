@@ -44,6 +44,7 @@ def _import_core():
 
 core = _import_core()
 if core is not None:
+    import timing
     from artifact_core import (DataError, Finding, SVG_TAGS, check_theme_refs, inline_fonts, load_theme, md_lite,  # noqa: F401
                                read_json, sanitize_svg, source_hash, th_usable, DEFAULT_THEME, FONT_MODES)
     _Renderer = core.Renderer
@@ -998,6 +999,7 @@ class Site(_Renderer):
     def __init__(self, project, print_mode=False, lang="en", theme=DEFAULT_THEME, fonts="local"):
         super().__init__(template_dirs=(TEMPLATES,), theme=theme, fonts=fonts, lang=lang)
         self.p = project
+        self.totals = timing.summarize(timing.load(project.root))
         self.print_mode = print_mode
         self.th_text = project.th
         try:
@@ -1155,7 +1157,8 @@ class Site(_Renderer):
 
     def updated(self):
         info = git_updated(self.p.root)
-        return esc(" · ".join(info)) if info else self.ui("footer.uncommitted")
+        total = timing.total_line(self, self.totals, len(self.present))
+        return (esc(" · ".join(info)) if info else self.ui("footer.uncommitted")) + (f" &middot; {total}" if total else "")
 
     def before_after(self, heading_key):
         """One before/after data-flow pair per overview level (L1, L2); the level buttons swap the pair."""
@@ -1372,7 +1375,7 @@ class Site(_Renderer):
     def content(self, tab):
         """(page_title, content_html) for one tab."""
         template = self.template(f"{tab}.html")  # registers the tab's parts before the build_* methods use them
-        content = self.fill(template, **getattr(self, f"build_{tab}")())
+        content = self.fill(template, **getattr(self, f"build_{tab}")()) + timing.section_line(self, self.totals, tab)
         return f"{self.p.name} · {self.ui_en[f'nav.{tab}']}", content
 
     def page(self):

@@ -21,7 +21,7 @@ Publishes `build/index.html` as ONE private claude.ai artifact page through the 
 Pages start private. **Sharing is done only by the user in the claude.ai UI**; the agent cannot and must not change it. Before the user shares, warn every time: the one page contains **Tab 4 and Tab 5 code details** (flows, schemas, file paths), so check for secrets and internal hostnames first.
 
 ## Generic publish (a one-off page, not a project page)
-Call `guide` with `intent: "slides" | "design" | "other"`. If it names a type, use `create_from_type`; otherwise read `guide` topics `pages` and `design`, build one self-contained page, and publish it with `publish_version` (new: `title`, `icon`, `content`). Diagrams via `diagram-design`, charts via `dataviz`. No secrets or personal data unless asked.
+A report, plan, comparison, dashboard or other reading page: use the `page-artifact` skill, so it gets the same theme as every other page, then publish its HTML as `index.html` with `publish_files`. Slides, documents, spreadsheets, whiteboards and visual designs: call `guide` with `intent: "slides" | "design" | "other"` and use `create_from_type` if it names a type. Diagrams via `diagram-design`, charts via `dataviz`. No secrets or personal data unless asked.
 
 ## Never
 - Delete an artifact unless the user asks (`delete_artifact`; the user confirms).

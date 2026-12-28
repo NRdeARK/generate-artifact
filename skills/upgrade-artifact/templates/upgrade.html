@@ -1,0 +1,32 @@
+<!--part:up_component-->
+<article class="card up-comp" id="c-{{id}}">
+  <header><h3>{{name}}</h3><span class="pill">{{kind}}</span> <code>{{id}}</code></header>
+  <p class="kit-body">{{role}}</p>
+  {{table}}
+  <div class="up-comp-notes">{{links}}{{issues}}{{waived}}</div>
+</article>
+<!--/part-->
+<!--part:up_decision-->
+<article class="card"><h3>{{title}}</h3><p><span class="badge chosen">{{ui:up_chosen}}</span> <strong>{{chosen}}</strong></p><p>{{why}}</p><span class="lbl">{{ui:up_not_chosen}}</span><ul>{{rejected}}</ul></article>
+<!--/part-->
+<!--part:up_round-->
+<article class="card up-round" id="r-{{id}}">
+  <header class="row-between"><h3>{{id}} &middot; {{kind}}</h3><span>{{status}} {{date}}</span></header>
+  <dl class="up-facts">
+    <div><dt>{{ui:up_r_goal}}</dt><dd>{{goal}}</dd></div><div><dt>{{ui:up_r_pass_when}}</dt><dd>{{pass_when}}</dd></div>
+    <div><dt>{{ui:up_r_env}}</dt><dd>{{environment}}</dd></div><div><dt>{{ui:up_r_data}}</dt><dd>{{data}}</dd></div>
+    <div><dt>{{ui:up_r_differs}}</dt><dd>{{differs}}</dd></div><div><dt>{{ui:up_r_decision}}</dt><dd>{{decision}}</dd></div>
+  </dl>
+  {{table}}
+  {{problems}}
+</article>
+<!--/part-->
+<!--part:up_round_planned-->
+<article class="card up-round planned" id="r-{{id}}">
+  <header class="row-between"><h3>{{id}} &middot; {{kind}}</h3>{{status}}</header>
+  <dl class="up-facts"><div><dt>{{ui:up_r_goal}}</dt><dd>{{goal}}</dd></div><div><dt>{{ui:up_r_pass_when}}</dt><dd>{{pass_when}}</dd></div><div><dt>{{ui:up_r_env}}</dt><dd>{{environment}}</dd></div></dl>
+</article>
+<!--/part-->
+<!--part:up_step-->
+<li class="kit-step" id="{{id}}"><span class="kit-step-num">{{num}}</span><div><div class="kit-step-do">{{do}}</div><div>{{tags}}</div>{{command}}<p><strong>{{ui:up_check}}:</strong> {{check}}</p>{{note}}</div><div class="kit-step-time">{{time}}</div></li>
+<!--/part-->

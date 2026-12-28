@@ -1,0 +1,75 @@
+{
+ "schema": "timing/1",
+ "events": [
+  {
+   "at": "2026-12-08T02:00:00+00:00",
+   "section": "goal",
+   "event": "start"
+  },
+  {
+   "at": "2026-12-08T02:14:00+00:00",
+   "section": "goal",
+   "event": "wait"
+  },
+  {
+   "at": "2026-12-08T02:40:00+00:00",
+   "section": "goal",
+   "event": "stop"
+  },
+  {
+   "at": "2026-12-08T02:40:00+00:00",
+   "section": "current",
+   "event": "start"
+  },
+  {
+   "at": "2026-12-08T04:05:00+00:00",
+   "section": "current",
+   "event": "wait"
+  },
+  {
+   "at": "2026-12-09T01:10:00+00:00",
+   "section": "current",
+   "event": "stop"
+  },
+  {
+   "at": "2026-12-09T01:10:00+00:00",
+   "section": "gap",
+   "event": "start"
+  },
+  {
+   "at": "2026-12-09T01:42:00+00:00",
+   "section": "gap",
+   "event": "wait"
+  },
+  {
+   "at": "2026-12-09T02:00:00+00:00",
+   "section": "gap",
+   "event": "stop"
+  },
+  {
+   "at": "2026-12-09T02:00:00+00:00",
+   "section": "work",
+   "event": "start"
+  },
+  {
+   "at": "2026-12-09T02:21:00+00:00",
+   "section": "work",
+   "event": "wait"
+  },
+  {
+   "at": "2026-12-09T02:30:00+00:00",
+   "section": "work",
+   "event": "stop"
+  },
+  {
+   "at": "2026-12-15T03:00:00+00:00",
+   "section": "rehearsal",
+   "event": "start"
+  },
+  {
+   "at": "2026-12-15T03:26:00+00:00",
+   "section": "rehearsal",
+   "event": "stop"
+  }
+ ]
+}

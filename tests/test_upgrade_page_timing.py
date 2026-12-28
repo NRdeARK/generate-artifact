@@ -1,0 +1,398 @@
+import contextlib
+import io
+import json
+import re
+import shutil
+import sys
+import tempfile
+import unittest
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+UPGRADE = REPO / "skills" / "upgrade-artifact"
+PAGE = REPO / "skills" / "page-artifact"
+for folder in (REPO / "shared", UPGRADE / "scripts", PAGE / "scripts"):
+    sys.path.insert(0, str(folder))
+
+import artifact_core as core  # noqa: E402
+import page_sync as ps  # noqa: E402
+import timing  # noqa: E402
+import upgrade_sync as up  # noqa: E402
+
+T0 = datetime(2026, 12, 1, 9, 0, tzinfo=timezone.utc)
+
+
+def quiet(fn, *argv):
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+        code = fn(list(argv))
+    return code, out.getvalue()
+
+
+class TmpCase(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+
+
+class TimingTests(TmpCase):
+    def rec(self, command, section, minutes):
+        return timing.record(self.tmp, command, section, T0 + timedelta(minutes=minutes))
+
+    def test_work_and_waiting_are_separate_and_resume_adds_up(self):
+        for args in (("start", "a", 0), ("wait", "a", 10), ("start", "a", 70), ("stop", "a", 75)):
+            self.rec(*args)
+        entry = timing.summarize(timing.load(self.tmp))["a"]
+        self.assertEqual((entry["work"], entry["wait"], entry["open"]), (15 * 60, 60 * 60, None))
+
+    def test_start_closes_the_other_section(self):
+        self.rec("start", "a", 0)
+        self.rec("start", "b", 5)
+        totals = timing.summarize(timing.load(self.tmp), T0 + timedelta(minutes=8))
+        self.assertEqual((totals["a"]["work"], totals["b"]["work"], totals["b"]["open"]), (300, 180, "work"))
+
+    def test_repeat_is_skipped_and_wait_needs_start(self):
+        with self.assertRaises(core.DataError):
+            self.rec("wait", "a", 0)
+        self.rec("start", "a", 0)
+        self.assertEqual(self.rec("start", "a", 3), [])
+
+    def test_damaged_or_backdated_file_is_refused(self):
+        self.rec("start", "a", 10)
+        path = self.tmp / "timing.json"
+        data = json.loads(path.read_text(encoding="utf-8"))
+        data["events"].append({"at": T0.isoformat(), "section": "a", "event": "stop"})
+        path.write_text(json.dumps(data), encoding="utf-8")
+        with self.assertRaises(core.DataError):
+            timing.load(self.tmp)
+
+    def test_single_file_gets_its_own_timing_file(self):
+        target = self.tmp / "signoff.json"
+        target.write_text("{}", encoding="utf-8")
+        timing.record(target, "start", "overview", T0)
+        self.assertTrue((self.tmp / "signoff.timing.json").is_file())
+
+    def test_folder_of_a_single_file_page_is_refused(self):
+        (self.tmp / "page.json").write_text("{}", encoding="utf-8")
+        with self.assertRaises(core.DataError):
+            self.rec("start", "a", 0)
+
+    def test_existing_skills_show_the_time(self):
+        """Never timed: every section says 'no data'. Timed: the real numbers."""
+        scripts = {name: REPO / "skills" / name / "scripts" for name in ("solution-artifact", "signoff-artifact", "skill-eval-artifact")}
+        for folder in scripts.values():
+            sys.path.insert(0, str(folder))
+        import artifact_sync
+        import signoff_sync
+        project = self.tmp / "p"
+        shutil.copytree(REPO / "skills/solution-artifact/examples/sample-project/docs/artifact", project, ignore=shutil.ignore_patterns("build"))
+        self.assertEqual(quiet(artifact_sync.main, "render", str(project))[0], 0)
+        html = (project / "build" / "index.html").read_text(encoding="utf-8")
+        self.assertEqual(html.count('class="time-line"'), 6)
+        self.assertIn("no data", html)
+        timing.record(project, "start", "tab2", T0)
+        timing.record(project, "stop", "tab2", T0 + timedelta(minutes=12))
+        quiet(artifact_sync.main, "render", str(project))
+        html = (project / "build" / "index.html").read_text(encoding="utf-8")
+        self.assertIn("12 min", html)
+        self.assertIn("1/6", html)
+        shutil.copytree(REPO / "skills/signoff-artifact/examples/sample-signoff", self.tmp / "s")
+        source = self.tmp / "s" / "signoff.json"
+        timing.record(source, "start", "overview", T0)
+        timing.record(source, "stop", "overview", T0 + timedelta(minutes=7))
+        code, _ = quiet(signoff_sync.main, "render", str(source), "-o", str(self.tmp / "s" / "o.html"))
+        self.assertEqual(code, 0)
+        self.assertIn("7 min", (self.tmp / "s" / "o.html").read_text(encoding="utf-8"))
+
+
+class UpgradeTests(TmpCase):
+    def setUp(self):
+        super().setUp()
+        shutil.copytree(UPGRADE / "examples" / "sample-upgrade", self.tmp / "r", ignore=shutil.ignore_patterns("build"))
+        self.dir = self.tmp / "r" / "docs" / "upgrade" / "postgres-17"
+
+    def edit(self, rel, change):
+        path = self.dir / rel
+        data = json.loads(path.read_text(encoding="utf-8"))
+        change(data)
+        path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+    def found(self, severity=None):
+        return {(f.code, f.where) for f in up.validate(up.Project(self.dir)) if (severity is None or f.severity == severity) and not f.code.startswith("th-")}
+
+    def codes(self, severity=None):
+        return {code for code, _ in self.found(severity)}
+
+    def spec(self, change, component=0, index=0):
+        self.edit("current.json", lambda d: change(d["components"][component]["specs"][index]))
+
+    def only(self, *keep):
+        for tab, rel in up.FILES.items():
+            if tab not in keep:
+                (self.dir / rel).unlink()
+        if "rehearsal" not in keep:
+            shutil.rmtree(self.dir / "rehearsals")
+
+    def html(self):
+        code, _ = quiet(up.main, "render", str(self.dir))
+        self.assertEqual(code, 0)
+        return (self.dir / "build" / "index.html").read_text(encoding="utf-8")
+
+    def test_sample_is_clean(self):
+        self.assertEqual([str(f) for f in up.validate(up.Project(self.dir)) if f.severity == "error"], [])
+
+    def test_unlooked_area_is_an_error(self):
+        self.edit("current.json", lambda d: d["components"][1].pop("not_applicable"))
+        self.assertIn(("area-missing", "current.CMP-API.data"), self.found("error"))
+
+    def test_missing_surrounding_is_an_error(self):
+        self.edit("current.json", lambda d: d["surroundings"].pop())
+        self.assertIn(("sweep-missing", "current.surroundings.cost"), self.found("error"))
+
+    def test_verified_needs_evidence_and_a_live_source(self):
+        self.spec(lambda s: s.pop("checked"))
+        self.assertIn(("missing-field", "current.CMP-DB.engine.checked"), self.found("error"))
+        self.spec(lambda s: s["source"].update(type="doc"))
+        self.assertIn("weak-source", self.codes("error"))
+
+    def test_file_source_must_point_at_a_real_line(self):
+        self.spec(lambda s: s["source"].update(ref="infra/db.tf:999"), index=2)
+        self.assertIn("source-missing", self.codes("error"))
+
+    def test_critical_unverified_warns_alone_and_blocks_later_tabs_and_approval(self):
+        def assume(spec):
+            spec.update(status="assumed", to_find_out="run it")
+            spec.pop("checked")
+        self.spec(assume)
+        self.assertIn("critical-unverified", self.codes("error"))
+        self.only("goal", "current")
+        self.assertIn("critical-unverified", self.codes("warning"))
+        (self.dir / "progress.json").write_text(json.dumps({"approved": {"goal": up.fingerprint(up.Project(self.dir), "goal")}}), encoding="utf-8")
+        quiet_i18n(self.dir)
+        self.assertEqual(quiet(up.main, "approve", str(self.dir), "current")[0], 1)
+        self.spec(lambda s: s.update(accepted={"by": "PM", "at": "2026-12-09", "reason": "ok"}))
+        quiet_i18n(self.dir)
+        self.assertEqual(quiet(up.main, "approve", str(self.dir), "current")[0], 0)
+
+    def test_marking_nothing_critical_is_an_error(self):
+        self.edit("current.json", lambda d: [s.pop("critical", None) for c in d["components"] for s in c["specs"]])
+        self.assertIn(("no-critical-fact", "current"), self.found("error"))
+
+    def test_dry_run_proves_nothing(self):
+        self.edit("rehearsals/02.json", lambda d: d.update(kind="dry-run"))
+        self.assertIn(("step-never", "deploy.during.D4"), self.found("warning"))
+        self.assertFalse(up.UpgradeSite(up.Project(self.dir)).readiness()[0][0])
+
+    def test_exempt_step_keeps_the_page_from_saying_ready(self):
+        self.edit("deploy.json", lambda d: d["during"][0].update(not_rehearsed={"reason": "x"}))
+        self.assertEqual(up.UpgradeSite(up.Project(self.dir)).readiness()[1][:2], (False, "up_ready_exempt"))
+
+    def test_secret_in_evidence_is_refused(self):
+        self.spec(lambda s: s["checked"].update(evidence="password=hunter2secret99"))
+        self.assertIn("secret", self.codes("error"))
+
+    def test_later_tab_needs_approved_current(self):
+        (self.dir / "progress.json").unlink()
+        self.assertIn(("not-approved", "current"), self.found("error"))
+
+    def test_edit_after_approval_is_flagged_on_the_page(self):
+        self.edit("current.json", lambda d: d.update(summary="Changed later."))
+        self.assertIn("changed-after-approval", self.codes("warning"))
+        self.assertIn("Edited since approval", self.html())
+
+    def test_everything_is_traced(self):
+        self.edit("gap.json", lambda d: d["changes"].pop())
+        self.assertIn(("component-unaddressed", "gap.CMP-RELEASE"), self.found("error"))
+        self.edit("work.json", lambda d: d["tasks"].pop(2))
+        self.assertIn(("change-without-task", "work.CH-3"), self.found("error"))
+        self.edit("deploy.json", lambda d: d["after"][0].update(goals=["G1"]))
+        self.assertIn(("goal-not-measured", "deploy.after.G2"), self.found("error"))
+
+    def test_before_value_comes_from_the_current_page(self):
+        self.edit("gap.json", lambda d: d["changes"][0].update(before="14"))
+        self.assertIn("copied-before", self.codes("error"))
+
+    def test_task_cycle(self):
+        self.edit("work.json", lambda d: d["tasks"][0].update(needs=["T4"]))
+        self.assertIn("task-cycle", self.codes("error"))
+
+    def test_readiness_is_computed(self):
+        site = up.UpgradeSite(up.Project(self.dir))
+        self.assertEqual([ok for ok, _, _ in site.readiness()], [True, True, False, False])
+        self.assertIn("Not ready yet", self.html())
+        self.add_round("03.json", "R3", "rollback", ["K1"])
+        self.assertIn(("rollback-not-rehearsed", "deploy.rollback"), self.found("warning"))
+        (self.dir / "rehearsals" / "03.json").unlink()
+        self.add_round("03.json", "R3", "rollback", ["K1", "K2"])
+        self.approve_all()
+        self.assertTrue(all(ok for ok, _, _ in up.UpgradeSite(up.Project(self.dir)).readiness()))
+        self.edit("deploy.json", lambda d: d["during"][2].update(command="drop everything"))
+        self.assertIn(("step-changed", "deploy.during.D3"), self.found("warning"))
+        html = self.html()
+        self.assertIn("Changed since rehearsal", html)
+        self.assertIn("Not ready yet", html)
+
+    def add_round(self, name, ident, kind, steps, result="pass", stamp=True, **more):
+        run = {"id": ident, "date": "2026-12-16", "kind": kind, "environment": "test copy of production", "data": "x", "differs_from_real": "x", "decision": "x",
+               "steps": [{"step": s, "result": result, "seconds": 2, "evidence": "ok", "note": "n"} for s in steps], **more}
+        (self.dir / "rehearsals" / name).write_text(json.dumps(run), encoding="utf-8")
+        if stamp:
+            self.assertEqual(quiet(up.main, "stamp", str(self.dir), name)[0], 0)
+
+    def approve_all(self):
+        quiet_i18n(self.dir)
+        project = up.Project(self.dir)
+        (self.dir / "progress.json").write_text(json.dumps({"mode": "step", "approved": {t: up.fingerprint(project, t) for t in up.TABS}}), encoding="utf-8")
+
+    def test_later_tabs_cannot_be_approved_on_a_changed_current_state(self):
+        self.approve_all()
+        self.edit("current.json", lambda d: d.update(summary="Changed later."))
+        quiet_i18n(self.dir)
+        self.assertEqual(quiet(up.main, "approve", str(self.dir), "deploy")[0], 1)
+
+    def test_diagram_edit_counts_as_a_change(self):
+        svg = self.dir / "diagrams" / "before.svg"
+        svg.write_text(svg.read_text(encoding="utf-8").replace("Status API", "Other API"), encoding="utf-8")
+        self.assertIn(("changed-after-approval", "current"), self.found("warning"))
+
+    def test_newer_failure_and_small_partial_runs(self):
+        self.add_round("10.json", "R4", "partial", ["D3"], environment="laptop")
+        site = up.UpgradeSite(up.Project(self.dir))
+        self.assertEqual(site.step_time({"id": "D3"})[0], 365)
+        self.add_round("11.json", "R5", "partial", ["D3"], result="fail")
+        self.assertIn(("step-failed", "deploy.during.D3"), self.found("warning"))
+
+    def test_round_file_with_another_name_is_not_ignored(self):
+        self.add_round("r3-failed.json", "R3", "full", ["D3"], result="fail", stamp=False)
+        self.assertIn(("bad-round-file", "rehearsals/r3-failed.json"), self.found("error"))
+
+    def test_stamp_only_once(self):
+        self.assertEqual(quiet(up.main, "stamp", str(self.dir), "02.json")[0], 2)
+
+    def test_draft_step_list_renders_and_cannot_be_approved(self):
+        shutil.rmtree(self.dir / "rehearsals")
+        steps = [{"id": "D1", "do": "Stop"}]
+        (self.dir / "deploy.json").write_text(json.dumps({"schema": "upgrade/1", "draft": True, "during": steps}), encoding="utf-8")
+        self.assertEqual(self.codes("error"), set())
+        self.assertEqual(self.html().count('class="tab-section'), 4)
+        self.assertEqual(quiet(up.main, "approve", str(self.dir), "deploy")[0], 2)
+
+    def test_file_evidence_must_be_in_the_file(self):
+        self.spec(lambda s: s["checked"].update(evidence='instance_class = "db.r6g.16xlarge"'), index=2)
+        self.assertIn("evidence-mismatch", self.codes("error"))
+
+    def test_line_zero_future_dates_and_odd_numbers(self):
+        self.spec(lambda s: s["source"].update(ref="infra/db.tf:0"), index=2)
+        self.assertIn("source-missing", self.codes("error"))
+        self.spec(lambda s: s["checked"].update(at="2099-01-01"))
+        self.assertIn("bad-date", self.codes("error"))
+        for value in (float("nan"), float("inf"), -5):
+            self.edit("deploy.json", lambda d: d["before"][0].update(minutes=value))
+            self.assertIn(("bad-shape", "deploy.before.B1.minutes"), self.found("error"))
+        self.spec(lambda s: s.update(accepted=True), index=7)
+        self.assertIn(("bad-shape", "current.CMP-DB.price.accepted"), self.found("error"))
+
+    def test_common_secret_forms(self):
+        for text in ('PGPASSWORD="Sup3rSecret99"', '{"password": "Hunter2hunter2"}', "postgres://admin:Sup3rSecret99@db:5432/x", "aws_secret_access_key = wJalrXUtnFEMI/K7MDENG/bPx",
+                     "Authorization: Bearer abcdefgh12345678xyz", "PASSWORD=abc*Sup3rSecret99"):
+            with self.subTest(text=text):
+                self.assertTrue(up.kit.SECRET.search(text))
+        for text in ("password=***", "postgres://admin:***@db/x", 'os.environ["DATABASE_URL"]', "token: $TOKEN12345"):
+            with self.subTest(text=text):
+                self.assertFalse(up.kit.SECRET.search(text))
+
+    def test_time_difference_only_between_comparable_passing_runs(self):
+        self.assertIn("faster by", self.html())
+        self.edit("rehearsals/01.json", lambda d: d.update(environment="laptop"))
+        html = self.html()
+        self.assertNotIn("faster by", html)
+        self.assertIn("not directly comparable", html)
+
+    def test_rehearsed_time_beats_the_guess(self):
+        self.edit("deploy.json", lambda d: d["during"][2].update(minutes=99))
+        html = self.html()
+        self.assertIn("6 min 5 s", html)
+        self.assertNotIn("99 min", html)
+
+    def test_early_stage_renders_with_later_tabs_disabled(self):
+        self.only("goal")
+        (self.dir / "progress.json").unlink()
+        self.assertEqual(self.html().count('class="tab-section'), 1)
+
+    def test_page_is_well_formed_and_escaped(self):
+        self.edit("goal.json", lambda d: d.update(what="<script>alert(1)</script>"))
+        html = self.html()
+        self.assertNotIn("<script>alert(1)", html)
+        ids = re.findall(r'\sid="([^"]+)"', html)
+        self.assertEqual(len(ids), len(set(ids)))
+        body = re.sub(r"<(script|style)\b.*?</\1>", "", html, flags=re.S)
+        self.assertEqual(set(re.findall(r'class="ref" href="#([^"]+)"', body)) - set(ids), set())
+        self.assertNotIn("{{", body)
+
+    def test_bad_shapes_never_crash(self):
+        for rel in up.FILES.values():
+            original = (self.dir / rel).read_text(encoding="utf-8")
+            for key in json.loads(original):
+                for bad in (None, 3, "x", [], [3], {}, [{}]):
+                    self.edit(rel, lambda d: d.update({key: bad}))
+                    with self.subTest(file=rel, key=key, bad=bad):
+                        self.assertIn(quiet(up.main, "render", str(self.dir), "--dry-run")[0], (0, 1, 2))
+                    (self.dir / rel).write_text(original, encoding="utf-8")
+
+
+def quiet_i18n(folder):
+    """Give every entry placeholder Thai, so only the check under test can fail."""
+    project = up.Project(folder)
+    th = {k: {"source_hash": core.source_hash(t), "text": {p: "ไทย" for p in t}} for k, t in up.build_entries(project).items()}
+    (folder / "i18n" / "th.json").write_text(json.dumps(th, ensure_ascii=False), encoding="utf-8")
+
+
+class PageTests(TmpCase):
+    def load(self, name="sample-report"):
+        return json.loads((PAGE / "examples" / name / "page.json").read_text(encoding="utf-8"))
+
+    def codes(self, data):
+        return {f.code for f in ps.validate(data, {}, self.tmp) if f.severity == "error"}
+
+    def test_samples_are_clean_and_render(self):
+        for name in ("sample-report", "sample-dashboard"):
+            source = PAGE / "examples" / name / "page.json"
+            self.assertEqual(quiet(ps.main, "validate", str(source), "--strict")[0], 0)
+            self.assertEqual(quiet(ps.main, "render", str(source), "-o", str(self.tmp / "o.html"))[0], 0)
+
+    def test_numbers_without_a_source_warn(self):
+        data = self.load()
+        data["tabs"][0]["blocks"][0].pop("source")
+        self.assertIn("no-source", {f.code for f in ps.validate(data, {}, self.tmp)})
+
+    def test_bad_blocks_are_errors(self):
+        for block in ({"type": "chart"}, {"type": "table", "caption": "x", "columns": ["a", "b"], "rows": [["1"]]}, {"type": "bars", "caption": "x", "items": [{"label": "a", "value": -1}]},
+                      {"type": "compare", "caption": "x", "options": [{"name": "a", "why": "b"}], "criteria": []}, {"type": "stats", "items": []}, 5):
+            data = self.load()
+            data["tabs"][0]["blocks"] = [block]
+            with self.subTest(block=block):
+                self.assertTrue(self.codes(data))
+
+    def test_all_zero_bars_render(self):
+        data = self.load("sample-dashboard")
+        for item in data["tabs"][0]["blocks"][1]["items"]:
+            item["value"] = 0
+        self.assertIn("pg-bar", ps.PageSite(data, {}, self.tmp).render())
+
+
+class SharedLookTests(unittest.TestCase):
+    def test_no_hard_coded_colours(self):
+        for path in (REPO / "shared/templates/kit.css", UPGRADE / "templates/upgrade.css", PAGE / "templates/page.css"):
+            self.assertEqual(re.findall(r"#[0-9a-fA-F]{3,8}\b|rgba?\(", path.read_text(encoding="utf-8")), [], path.name)
+
+    def test_ui_strings_exist_in_both_languages(self):
+        en, th = (json.loads((REPO / "shared/i18n" / f"{lang}.json").read_text(encoding="utf-8")) for lang in ("en", "th"))
+        self.assertEqual(set(en), set(th))
+        needed = [f"up_area_{a}" for a in up.SPEC_AREAS] + [f"up_sweep_{a}" for a in up.SWEEP_AREAS] + [f"up_kind_{k}" for k in up.SYSTEM_KINDS + up.HUMAN_KINDS] + \
+            [f"up_run_{k}" for k in up.RUN_KINDS] + [f"up_risk_{r}" for r in up.RISKS] + [f"up_src_{s}" for s in up.SOURCES] + [f"up_after_{k}" for k in up.AFTER_KINDS] + [f"pg_kind_{k}" for k in ps.KINDS]
+        self.assertEqual([k for k in needed if k not in en], [])
+
+
+if __name__ == "__main__":
+    unittest.main()

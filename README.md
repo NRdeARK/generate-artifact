@@ -5,7 +5,22 @@ A multi-agent plugin (**Antigravity**, **Claude Code**, **Codex**, and any `.age
 - an **intent** tab: what / why / before state / constraints / outcome success;
 - a **5-tab solution**: Use cases & coverage, Decisions, Concepts, UC details, Components.
 
-It ships one skill (`solution-artifact`), HTML templates, a swappable theme (Anthropic by default), EN/TH i18n and a stdlib-only Python script that validates traceability, renders the single page and exports a combined PDF. Publishing goes through a swappable adapter (`claude-ai` for private claude.ai hosting, or `local`); the script never touches the network.
+It ships five skills that share one look:
+
+| Skill | For |
+|---|---|
+| `solution-artifact` | designing app features (the intent tab and 5-tab solution above) |
+| `upgrade-artifact` | reaching a goal on something that exists: goal, checked current state, changes, work, rehearsals, deploy plan |
+| `page-artifact` | reports, plans, comparisons, dashboards |
+| `signoff-artifact` | dev-flow sign-off |
+| `skill-eval-artifact` | dev-flow skill-eval results |
+
+Each page shows how long each section took, split into work and waiting for approval (`shared/timing.py` records the clock; nothing is estimated). It ships HTML templates, a swappable theme (Anthropic by default), EN/TH i18n and a stdlib-only Python script that validates traceability, renders the single page and exports a combined PDF. Publishing goes through a swappable adapter (`claude-ai` for private claude.ai hosting, or `local`); the script never touches the network.
+
+## What changed in 0.4.0
+
+- New skills `upgrade-artifact` and `page-artifact`, both on the shared theme.
+- Time per section on every page. Existing artifacts show "no data" until a stage is timed.
 
 ## What changed in 0.2.0
 
@@ -56,6 +71,8 @@ Tests: `python -m unittest discover tests` (the real-browser tests, `tests/brows
 .claude-plugin/           plugin.json, marketplace.json (Claude Code manifest)
 shared/                   plugin-root core used by every skill (resolved via Path(__file__).resolve(); a missing shared/ is a clear DataError, exit 2)
   artifact_core.py        JSON loading, Finding, safe_url, workspace-confined resolve_rel_path, sanitize_svg, load_theme, bi/ui/tx, i18n_diff, table_set, standalone page shell
+  timing.py               start / wait / stop / show; writes timing.json
+  page_kit.py             checker, tables, status marks and tabbed page used by upgrade-artifact and page-artifact
   themes/anthropic.css    design tokens incl. semantic verdict tokens --pass/--block/--inconclusive/--concern-{bg,bd,fg} (+ themes/fonts/)
   templates/              _standalone.html, _parts.html, base.css, base.js (no colors, no fonts)
   i18n/en.json, th.json   UI strings
@@ -66,6 +83,8 @@ skills/solution-artifact/
   adapters/               publish adapters: README.md (contract), claude-ai.md, local.md
   scripts/artifact_sync.py
   examples/sample-project/docs/artifact/   fixture ("Status Board")
+skills/upgrade-artifact/  SKILL.md, upgrade.md (fields), scripts/upgrade_sync.py, examples/
+skills/page-artifact/     SKILL.md (block types), scripts/page_sync.py, examples/
 tests/                    unittest suite
 ```
 

@@ -1,0 +1,327 @@
+{
+ "goal.G1": {
+  "source_hash": "eddca7312cae",
+  "text": {
+   "metric": "เวอร์ชันหลักของฐานข้อมูล",
+   "how": "รัน SHOW server_version บนฐานข้อมูลจริง"
+  }
+ },
+ "goal.G2": {
+  "source_hash": "6d51d218d201",
+  "text": {
+   "metric": "เวลาที่ระบบหยุดระหว่างอัปเกรด",
+   "how": "เวลาตั้งแต่เปิดจนปิดหน้าแจ้งปิดปรับปรุง"
+  }
+ },
+ "goal.G3": {
+  "source_hash": "1f3115b58465",
+  "text": {
+   "metric": "เวลาที่ใช้ export รายสัปดาห์",
+   "how": "ระยะเวลาใน log ของงาน export"
+  }
+ },
+ "goal": {
+  "source_hash": "dcc618aa520d",
+  "text": {
+   "title": "ย้ายฐานข้อมูลโปรเจกต์ไป PostgreSQL 17",
+   "what": "ให้ฐานข้อมูลของ Status Board ทำงานบน PostgreSQL 17 โดยข้อมูลไม่หาย และระบบหยุดไม่เกิน 15 นาที",
+   "why": "เวอร์ชัน 14 กำลังจะไม่ได้รับการแก้ช่องโหว่ และงาน export รายสัปดาห์ช้าลงเรื่อยๆ ผู้ใช้ไม่ควรรู้สึกถึงอะไรนอกจากประกาศปิดปรับปรุง",
+   "out_of_scope.0.what": "การเปลี่ยนโครงสร้างตาราง",
+   "out_of_scope.1.what": "การย้ายไปบริการ cloud อื่น"
+  }
+ },
+ "current.CMP-DB": {
+  "source_hash": "a83a3fbc0b91",
+  "text": {
+   "name": "ฐานข้อมูลโปรเจกต์",
+   "role": "เก็บทุกโปรเจกต์ สถานะ และประวัติสถานะ",
+   "specs.0.name": "เวอร์ชันของ engine",
+   "specs.1.name": "ขนาดข้อมูล",
+   "specs.2.name": "ขนาดเครื่อง",
+   "specs.3.name": "Extension ที่ใช้อยู่",
+   "specs.4.name": "ตารางที่ใหญ่ที่สุด",
+   "specs.5.name": "เข้าถึงได้จาก",
+   "specs.6.name": "สำรองข้อมูลอัตโนมัติ",
+   "specs.7.name": "ค่าใช้จ่ายต่อเดือน",
+   "specs.7.to_find_out": "ดูบิลเดือนล่าสุดในหน้า billing",
+   "issues.0.what": "ไม่ได้ลองกู้ข้อมูลเลยตั้งแต่เดือนสิงหาคม"
+  }
+ },
+ "current.CMP-API": {
+  "source_hash": "a9c023b6908b",
+  "text": {
+   "name": "Status API",
+   "role": "Service เดียวที่เขียนข้อมูลลงฐานข้อมูล",
+   "specs.0.name": "Driver ของฐานข้อมูล",
+   "specs.1.name": "Connection pool",
+   "specs.2.name": "ชั่วโมงที่ใช้งานหนักสุด",
+   "specs.3.name": "การ login ฐานข้อมูล",
+   "specs.4.name": "ถ้าฐานข้อมูลตัดการเชื่อมต่อจะเกิดอะไรขึ้น",
+   "specs.4.to_find_out": "รีสตาร์ตฐานข้อมูล staging ระหว่างส่ง request",
+   "specs.4.accepted.reason": "ระหว่างอัปเกรดต้องรีสตาร์ต API อยู่แล้ว เรื่องนี้จึงไม่ทำให้งานติด",
+   "specs.5.name": "Endpoint ที่เปิดใช้",
+   "not_applicable.0.reason": "ไม่ได้เก็บข้อมูลเอง",
+   "not_applicable.1.reason": "ใช้เครื่องร่วมกับระบบอื่น และรอบนี้ไม่ได้เปลี่ยน",
+   "depends_on.0.flow": "อ่านและเขียนด้วย SQL"
+  }
+ },
+ "current.CMP-EXPORT": {
+  "source_hash": "a52ab0f40319",
+  "text": {
+   "name": "งาน export รายสัปดาห์",
+   "role": "คัดลอกประวัติสถานะออกเป็นไฟล์ทุกวันอาทิตย์",
+   "specs.0.name": "เวอร์ชันของ pg_dump",
+   "specs.1.name": "ตารางเวลา",
+   "specs.2.name": "เวลาต่อรอบ",
+   "specs.3.name": "อ่านอะไรบ้าง",
+   "specs.4.name": "ถ้าล้มเหลวใครรู้",
+   "specs.4.to_find_out": "ทำให้งานบน staging ล้มเหลว แล้วดูว่ามีข้อความแจ้งไหม",
+   "not_applicable.0.reason": "ไม่มีระบบไหนเรียกใช้",
+   "not_applicable.1.reason": "ใช้ login เดียวกับ API",
+   "not_applicable.2.reason": "ทำงานบนเครื่องของ API",
+   "depends_on.0.flow": "อ่านตารางประวัติทั้งหมด",
+   "issues.0.what": "pg_dump รุ่นเก่าจะไม่ยอมอ่าน server รุ่นใหม่กว่า"
+  }
+ },
+ "current.CMP-RELEASE": {
+  "source_hash": "40cddadc1ae4",
+  "text": {
+   "name": "ขั้นตอนปล่อยระบบ",
+   "role": "วิธีที่การเปลี่ยนแปลงขึ้นระบบจริง",
+   "specs.0.name": "ช่วงที่คนใช้น้อย",
+   "specs.1.name": "ใครแก้ระบบจริงได้",
+   "not_applicable.0.reason": "ไม่มีค่าใช้จ่ายเพิ่ม",
+   "depends_on.0.flow": "ปล่อยเวอร์ชันและรีสตาร์ต"
+  }
+ },
+ "current": {
+  "source_hash": "5b7da2aaabc8",
+  "text": {
+   "summary": "ฐานข้อมูล PostgreSQL 14 ตัวเดียวใช้ทั้งกับ API และงาน export รายสัปดาห์ เครื่องมือ export ต้องอัปเกรดไปพร้อมฐานข้อมูล",
+   "diagrams.0.caption": "ตอนนี้มีอะไรเชื่อมกับฐานข้อมูลบ้าง",
+   "surroundings.0.finding": "ฐานข้อมูลหนึ่งตัว ตัวเขียนหนึ่งตัว ตัวอ่านรายสัปดาห์หนึ่งตัว",
+   "surroundings.1.finding": "31 GB ส่วนใหญ่เป็นประวัติสถานะ",
+   "surroundings.2.finding": "ดูกฎ network แล้ว ไม่มีระบบภายนอกเชื่อมเข้ามา",
+   "surroundings.3.finding": "กำหนดเวอร์ชันไว้ใน infra/db.tf",
+   "surroundings.4.finding": "pg_dump ล็อกไว้ที่เวอร์ชัน 14",
+   "surroundings.5.finding": "อยู่ใน network ภายใน และเก็บ login ไว้ใน secret store",
+   "surroundings.6.finding": "ยังไม่มีขั้นตอนอัปเกรดที่เขียนไว้",
+   "surroundings.7.finding": "มีสองคนที่แก้ระบบจริงได้ ใช้แค่คนเดียวพอ",
+   "surroundings.8.finding": "ใช้เครื่องขนาดเดิม คาดว่าค่าใช้จ่ายไม่เปลี่ยน"
+  }
+ },
+ "gap.CH-1": {
+  "source_hash": "a4f00333586b",
+  "text": {
+   "after": "PostgreSQL 17",
+   "why": "ได้การแก้ช่องโหว่ และอ่านข้อมูลก้อนใหญ่เร็วขึ้น"
+  }
+ },
+ "gap.CH-2": {
+  "source_hash": "ef9988e6511e",
+  "text": {
+   "after": "pg_dump 17 ทำงานขนานสองงาน",
+   "why": "เครื่องมือเดิมอ่าน server ใหม่ไม่ได้"
+  }
+ },
+ "gap.CH-3": {
+  "source_hash": "ed26f9c5fbd3",
+  "text": {
+   "name": "ข้อความแจ้งความล้มเหลว",
+   "after": "ข้อความแจ้งเมื่องาน export ล้มเหลว",
+   "why": "ตอนนี้ถ้า export พังจะไม่มีใครรู้"
+  }
+ },
+ "gap.CH-4": {
+  "source_hash": "c22481518e9b",
+  "text": {
+   "keeps_working_check": "ชุดเทสของ API ผ่านบนเวอร์ชัน 17"
+  }
+ },
+ "gap.CH-5": {
+  "source_hash": "fd6833fe7c2c",
+  "text": {
+   "keeps_working_check": "ปล่อยเวอร์ชันปกติครั้งถัดไปได้ตามเดิม"
+  }
+ },
+ "gap": {
+  "source_hash": "a5777e929ba6",
+  "text": {
+   "summary": "เปลี่ยนเฉพาะ engine กับเครื่องมือ export ส่วน API และขั้นตอนปล่อยระบบคงเดิม",
+   "diagram_before.caption": "ตอนนี้",
+   "diagram_after.caption": "หลังอัปเกรด"
+  }
+ },
+ "work.T1": {
+  "source_hash": "3818da909c44",
+  "text": {
+   "title": "กู้ backup เมื่อคืนลงฐานข้อมูลทดสอบ",
+   "detail": "พิสูจน์ว่า backup ใช้ได้ และได้สำเนาไว้ลอง",
+   "done_when": "จำนวนแถวตรงกับระบบจริง"
+  }
+ },
+ "work.T2": {
+  "source_hash": "24780a19e6e6",
+  "text": {
+   "title": "อัปเดตเครื่องมือ export",
+   "detail": "ติดตั้ง pg_dump 17 และใช้สองงานขนานกัน",
+   "done_when": "export บนฐานข้อมูลทดสอบสำเร็จ"
+  }
+ },
+ "work.T3": {
+  "source_hash": "4b4fe3240489",
+  "text": {
+   "title": "เพิ่มข้อความแจ้งเมื่อล้มเหลว",
+   "detail": "ส่งข้อความเมื่องานจบด้วย error",
+   "done_when": "ทำให้ล้มเหลวแล้วมีข้อความมาจริง"
+  }
+ },
+ "work.T4": {
+  "source_hash": "aa71aa66720c",
+  "text": {
+   "title": "ซ้อม แล้วอัปเกรดจริง",
+   "detail": "ทำตามแผนขึ้นจริง",
+   "done_when": "วัดเป้าหมายซ้ำครบทุกข้อ"
+  }
+ },
+ "work": {
+  "source_hash": "8422945b6bdb",
+  "text": {
+   "decisions.0.title": "จะอัปเกรดแบบไหน",
+   "decisions.0.chosen": "อัปเกรดที่เดิม โดยถ่าย snapshot ไว้ก่อน",
+   "decisions.0.why": "ทำง่าย และทันใน 15 นาที",
+   "decisions.0.rejected.0.option": "ทำสำเนาไปอีกฐานแล้วสลับ",
+   "decisions.0.rejected.0.why_not": "แทบไม่ต้องหยุดระบบ แต่ต้องสร้างและเช็กเพิ่มมาก",
+   "decisions.0.rejected.1.option": "export แล้ว import ใหม่ทั้งหมด",
+   "decisions.0.rejected.1.why_not": "31 GB ใช้เวลาเกินหนึ่งชั่วโมง"
+  }
+ },
+ "rehearsal.R1": {
+  "source_hash": "be62c950f179",
+  "text": {
+   "goal": "ดูว่าอะไรจะพังและใช้เวลาเท่าไหร่",
+   "pass_when": "ทุกขั้นตอนผ่านภายใน 15 นาที"
+  }
+ },
+ "rehearsal.R2": {
+  "source_hash": "329c3685e67c",
+  "text": {
+   "goal": "ซ้อมซ้ำหลังแก้เรื่อง extension",
+   "pass_when": "ทุกขั้นตอนผ่านภายใน 15 นาที"
+  }
+ },
+ "rehearsal.R3": {
+  "source_hash": "df31bb8daaa5",
+  "text": {
+   "goal": "ซ้อมถอยกลับ",
+   "pass_when": "กลับมาเป็นเวอร์ชัน 14 และข้อมูลครบทุกแถว"
+  }
+ },
+ "deploy.B1": {
+  "source_hash": "231fee16c700",
+  "text": {
+   "do": "แจ้งผู้ใช้เรื่องเวลาปิดปรับปรุง",
+   "check": "เห็นประกาศในแอป"
+  }
+ },
+ "deploy.B2": {
+  "source_hash": "307b3e81c873",
+  "text": {
+   "do": "ติดตั้ง pg_dump 17 ไว้คู่กับตัวเดิม",
+   "check": "เรียกได้ทั้งสองเวอร์ชัน"
+  }
+ },
+ "deploy.B3": {
+  "source_hash": "2a7256f997f2",
+  "text": {
+   "do": "อัปเดต extension pg_trgm",
+   "check": "เห็นเวอร์ชันใหม่ในรายการ"
+  }
+ },
+ "deploy.D1": {
+  "source_hash": "c4e5e3675ece",
+  "text": {
+   "do": "เปิดหน้าปิดปรับปรุงและหยุด API",
+   "check": "ไม่มี connection ค้าง"
+  }
+ },
+ "deploy.D2": {
+  "source_hash": "f2f4decd8e38",
+  "text": {
+   "do": "ถ่าย snapshot",
+   "check": "สถานะ snapshot เป็น available"
+  }
+ },
+ "deploy.D3": {
+  "source_hash": "d06da49c6ded",
+  "text": {
+   "do": "อัปเกรดฐานข้อมูลเป็น 17",
+   "check": "server ตอบเป็นเวอร์ชัน 17"
+  }
+ },
+ "deploy.D4": {
+  "source_hash": "0e80b0bd2257",
+  "text": {
+   "do": "เปิด API และปิดหน้าปิดปรับปรุง",
+   "check": "ชุดเทสของ API ผ่าน"
+  }
+ },
+ "deploy.A1": {
+  "source_hash": "ffeaceb0f042",
+  "text": {
+   "do": "ดูเวอร์ชันและเวลาที่ระบบหยุด",
+   "check": "เป็นเวอร์ชัน 17 และไม่เกิน 15 นาที"
+  }
+ },
+ "deploy.A2": {
+  "source_hash": "385db73a1b47",
+  "text": {
+   "do": "อัปเดตสถิติของ planner",
+   "check": "คำสั่งจบโดยไม่มี error"
+  }
+ },
+ "deploy.A3": {
+  "source_hash": "365675099729",
+  "text": {
+   "do": "รัน export รายสัปดาห์ด้วยมือ",
+   "check": "เสร็จภายใน 6 นาที"
+  }
+ },
+ "deploy.A4": {
+  "source_hash": "b11c0f0b9808",
+  "text": {
+   "do": "ทำให้ export ล้มเหลวหนึ่งครั้ง",
+   "check": "มีข้อความแจ้งเข้ามา"
+  }
+ },
+ "deploy": {
+  "source_hash": "9a6c8a2e845f",
+  "text": {
+   "rollback.trigger": "ขั้นตอน D3 ล้มเหลว หรือใช้เวลาเกิน 12 นาที",
+   "rollback.steps.0.do": "กู้ snapshot จาก D2",
+   "rollback.steps.0.check": "server ตอบเป็นเวอร์ชัน 14",
+   "rollback.steps.1.do": "ชี้ API ไปที่ฐานข้อมูลที่กู้มาแล้วเปิดใช้งาน",
+   "rollback.steps.1.check": "ชุดเทสของ API ผ่าน"
+  }
+ },
+ "round.R1": {
+  "source_hash": "12bc1d0d0886",
+  "text": {
+   "data": "backup ของคืนก่อนหน้า",
+   "differs_from_real": "ไม่มีผู้ใช้เชื่อมต่ออยู่",
+   "steps.2.note": "หยุดเพราะ extension รุ่นเก่า",
+   "steps.3.note": "ไปไม่ถึงขั้นนี้",
+   "problems.0.what": "pg_trgm รุ่นเก่าทำให้อัปเกรดไม่ได้",
+   "problems.0.fix": "อัปเดต extension ก่อนอัปเกรด เพิ่มเป็นขั้นตอน B3 แล้ว",
+   "decision": "แก้ extension แล้วซ้อมใหม่"
+  }
+ },
+ "round.R2": {
+  "source_hash": "a62ed9fc42a1",
+  "text": {
+   "data": "backup ของคืนก่อนหน้า",
+   "differs_from_real": "ไม่มีผู้ใช้เชื่อมต่ออยู่",
+   "decision": "ไปต่อได้เมื่อซ้อมถอยกลับแล้ว"
+  }
+ }
+}

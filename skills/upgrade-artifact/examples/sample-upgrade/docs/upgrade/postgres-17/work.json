@@ -1,0 +1,68 @@
+{
+ "schema": "upgrade/1",
+ "tasks": [
+  {
+   "id": "T1",
+   "title": "Restore last night's backup to a test database",
+   "detail": "Proves the backup works and gives us a safe copy.",
+   "changes": [
+    "CH-1"
+   ],
+   "done_when": "Row counts match production"
+  },
+  {
+   "id": "T2",
+   "title": "Update the export tool",
+   "detail": "Install pg_dump 17 and use two jobs.",
+   "changes": [
+    "CH-2"
+   ],
+   "needs": [
+    "T1"
+   ],
+   "done_when": "The export finishes on the test database"
+  },
+  {
+   "id": "T3",
+   "title": "Add the failure message",
+   "detail": "Send a message when the job ends with an error.",
+   "changes": [
+    "CH-3"
+   ],
+   "needs": [
+    "T2"
+   ],
+   "done_when": "A forced failure sends a message"
+  },
+  {
+   "id": "T4",
+   "title": "Rehearse, then upgrade",
+   "detail": "Follow the deploy plan.",
+   "changes": [
+    "CH-1"
+   ],
+   "needs": [
+    "T1",
+    "T2"
+   ],
+   "done_when": "All goals are measured again"
+  }
+ ],
+ "decisions": [
+  {
+   "title": "How to upgrade",
+   "chosen": "Upgrade in place with a snapshot",
+   "why": "Simple, and it fits in the 15 minutes.",
+   "rejected": [
+    {
+     "option": "Copy to a second database and switch",
+     "why_not": "Almost no downtime, but a lot more to build and check."
+    },
+    {
+     "option": "Export and import everything",
+     "why_not": "Takes over an hour for 31 GB."
+    }
+   ]
+  }
+ ]
+}

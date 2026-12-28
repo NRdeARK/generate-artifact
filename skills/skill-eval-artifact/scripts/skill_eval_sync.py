@@ -36,6 +36,7 @@ def _import_core():
 
 core = _import_core()
 if core is not None:
+    import timing
     from artifact_core import (DataError, Finding, DEFAULT_THEME, FONT_MODES, esc,  # noqa: F401
                                read_json, resolve_rel_path, source_hash, th_usable)
     _Renderer = core.Renderer
@@ -420,9 +421,9 @@ def fmt_num(stat, unit="", digits=1):
 
 
 class SkillEvalSite(_Renderer):
-    def __init__(self, data, th, root, theme=DEFAULT_THEME, fonts="local"):
+    def __init__(self, data, th, root, theme=DEFAULT_THEME, fonts="local", totals=None):
         super().__init__(template_dirs=(TEMPLATES,), theme=theme, fonts=fonts)
-        self.data, self.root = data, Path(root)
+        self.data, self.root, self.totals = data, Path(root), totals or {}
         self.entries, self.th_text = entries_of(data), th
         self.arms = [a for a in _list(data.get("arms")) if isinstance(a, dict)]
         self.cases = [c for c in _list(data.get("evals")) if isinstance(c, dict)]
@@ -614,8 +615,8 @@ class SkillEvalSite(_Renderer):
         content = self.fill(self.template("skill_eval.html"), side=self.side_links(), head=self.head_card(), results=self.results_card(), runs=self.runs_section(), notes=self.notes_card())
         name = _s(skill.get("name")) or "skill"
         return self.standalone_page(title=f"{self.ui_en['se_page_title']}: {name}", heading=f"{self.ui_en['se_page_title']}: {name}",
-                                    subtitle=_s(self.data.get("generated_at")), content=content,
-                                    footer=self.ui("se_footer"))
+                                    subtitle=_s(self.data.get("generated_at")), content=content + timing.section_line(self, self.totals, "page"),
+                                    footer=" &middot; ".join(x for x in (self.ui("se_footer"), timing.total_line(self, self.totals, 1)) if x))
 
 
 # --------------------------------------------------------------------------- commands
@@ -632,7 +633,7 @@ def cmd_render(args):
     src = Path(args.skill_eval)
     out = Path(args.output) if args.output else src.with_name(f"{src.stem}.html")
     th = load_th(src)
-    site = SkillEvalSite(data, th, src.resolve().parent, theme=args.theme, fonts=args.fonts)
+    site = SkillEvalSite(data, th, src.resolve().parent, theme=args.theme, fonts=args.fonts, totals=timing.summarize(timing.load(src)))
     page = site.render()
     if args.dry_run:
         log.info("would write %s (%d bytes)", out, len(page.encode("utf-8")))

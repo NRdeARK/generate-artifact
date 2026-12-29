@@ -736,16 +736,21 @@ class UpgradeSite(kit.TabbedSite):
         return self.table("Facts not verified", [self.ui(k) for k in ("up_fact", "up_status", "up_to_find_out")], rows)
 
     def coverage(self, comps):
+        """One line per part: the areas looked at, open ones first and marked, then the areas that do not apply."""
         rows = []
         for comp in comps.values():
             waived = {i.get("area") for i in comp.get("not_applicable") or []}
-            cells = [self.comp_name(comp["id"])]
+            open_areas, settled = [], []
             for area in SPEC_AREAS:
                 states = [spec_state(s) for s in comp.get("specs") or [] if s["area"] == area]
-                worst = next((s for s in ("unknown", "assumed", "accepted", "verified") if s in states), None)
-                cells.append(self.mark(worst) if worst else self.mark("na") if area in waived else "&ndash;")
-            rows.append(cells)
-        return self.table("Coverage by part and area", [self.ui("up_part"), *(self.ui(f"up_area_{a}") for a in SPEC_AREAS)], rows, "kit-matrix")
+                worst = next((s for s in ("unknown", "assumed", "accepted") if s in states), None)
+                if worst:
+                    open_areas.append(f'<span class="mark mark-{worst}">{self.ui(f"up_area_{area}")}: {self.ui(f"kit_{worst}")}</span>')
+                elif states:
+                    settled.append(self.ui(f"up_area_{area}"))
+            skipped = " &middot; ".join(self.ui(f"up_area_{a}") for a in SPEC_AREAS if a in waived)
+            rows.append([self.comp_name(comp["id"]), " ".join([*open_areas, " &middot; ".join(settled)]).strip() or "&ndash;", f'<span class="up-skipped">{skipped or "&ndash;"}</span>'])
+        return self.table("Areas looked at in each part", [self.ui(k) for k in ("up_part", "up_looked_at", "up_not_relevant")], rows, "up-coverage")
 
     def component(self, comp):
         key, rows = f"current.{comp['id']}", []

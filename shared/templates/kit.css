@@ -52,7 +52,6 @@
 .kit-table tbody tr:last-child > * { border-bottom: 0; }
 .kit-table thead th { font-size: 12px; color: var(--fg-muted); vertical-align: bottom; }
 .kit-table tbody th { position: sticky; left: 0; z-index: 1; min-width: 11rem; max-width: 20rem; background: var(--surface); font-weight: 500; }
-.kit-matrix th, .kit-matrix td { min-width: 6rem; }
 .kit-table details > summary { font-weight: 500; color: var(--link); }
 
 .kit-figure .diagram { margin: 0; }

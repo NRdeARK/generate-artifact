@@ -11,3 +11,6 @@
 .up-ready .mark { font-size: 15px; padding: 5px 14px; }
 .up-no-return { text-align: center; padding: 6px; border-block: 3px double var(--block-bd); color: var(--block-fg); font-size: 13px; font-weight: 600; }
 .up-levels { margin: 6px 0 0; padding-left: 18px; }
+.up-coverage th, .up-coverage td { min-width: 0; padding-block: 6px; }
+.up-coverage tbody th { min-width: 0; }
+.up-skipped { color: var(--fg-muted); }

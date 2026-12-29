@@ -4,7 +4,15 @@ Every top-level file has `"schema": "upgrade/1"`; round files do not. Ids use le
 
 ## goal.json
 - `title`, `what`, `why`
-- `success[]`: `id`, `metric`, `now` (warning when missing), `target`, `how` (how it is measured)
+- `success[]`: `id`, `metric`, `type`, `now` (warning when missing), `target`, `how` (where to look or what to run)
+
+| type | use when | needs |
+|---|---|---|
+| `number` (default) | it can be counted or timed | a number in `target` |
+| `state` | it is either true or not | `now` and `target` as sentences someone can observe, and `question`: a yes/no question that settles it |
+| `level` | it improves in steps | `levels[] {name, means}`, lowest first; `now` and `target` are level names |
+
+  - prefer a number when a real one exists; never invent a score to get one. "Better" or "easier" is not a target
 - `out_of_scope[]`: `{what}` · `diagrams[]`: `{src, caption}`
 
 ## current.json

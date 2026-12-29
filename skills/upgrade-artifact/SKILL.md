@@ -16,7 +16,7 @@ Script: `scripts/upgrade_sync.py` (`validate`, `render`, `approve`, `stamp`, `i1
 Stages, in order: `goal`, `current`, `gap`, `work`, `rehearsal`, `deploy`. One at a time, and stop for the user after each. Run all without pausing only when the user explicitly asks; then set `"mode": "auto"` in `progress.json`, still pausing if a critical fact is unverified.
 
 1. `timing.py start <dir> <stage>` before any work on it, reading included.
-2. Investigate, then write the stage's English data file. Diagrams come from the `diagram-design` skill; never hand-draw a placeholder.
+2. Investigate, then write the stage's English data file. A goal that is not an amount uses a `state` or `level` measure (`upgrade.md`), never a made-up number. Diagrams come from the `diagram-design` skill; never hand-draw a placeholder.
 3. `i18n-diff`, translate only what it lists into `i18n/th.json`.
 4. `validate`. Fix every ERROR by finding out the answer, never by inventing one. Tell the user about warnings you leave.
 5. Commit the stage data, `render`, publish with an adapter from `../solution-artifact/adapters/` (use its publish steps with this skill's `render`; `--fonts google` for claude-ai) and record it in `artifacts.json`.

@@ -10,3 +10,4 @@
 .up-facts dd { margin: 2px 0 0; }
 .up-ready .mark { font-size: 15px; padding: 5px 14px; }
 .up-no-return { text-align: center; padding: 6px; border-block: 3px double var(--block-bd); color: var(--block-fg); font-size: 13px; font-weight: 600; }
+.up-levels { margin: 6px 0 0; padding-left: 18px; }

@@ -24,6 +24,37 @@
    "now": "11 min",
    "target": "< 6 min",
    "how": "Duration in the export job log"
+  },
+  {
+   "id": "G4",
+   "type": "state",
+   "metric": "A broken export gets noticed",
+   "now": "Nobody is told when the export fails",
+   "target": "The team gets a message the same day",
+   "how": "Force the export to fail once",
+   "question": "Did the message arrive without anyone checking the log?"
+  },
+  {
+   "id": "G5",
+   "type": "level",
+   "metric": "Upgrade routine",
+   "now": "None",
+   "target": "Rehearsed",
+   "how": "Compare the written steps with the rehearsal results",
+   "levels": [
+    {
+     "name": "None",
+     "means": "The steps live in one person's head"
+    },
+    {
+     "name": "Written",
+     "means": "The steps are written, but nobody has tried them"
+    },
+    {
+     "name": "Rehearsed",
+     "means": "The upgrade and going back both passed as written"
+    }
+   ]
   }
  ],
  "out_of_scope": [

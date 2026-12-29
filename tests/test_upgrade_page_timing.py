@@ -213,7 +213,7 @@ class UpgradeTests(TmpCase):
             self.assertNotIn(label, html)
 
     def test_everything_is_traced(self):
-        self.edit("gap.json", lambda d: d["changes"].pop())
+        self.edit("gap.json", lambda d: d["changes"].pop(4))
         self.assertIn(("component-unaddressed", "gap.CMP-RELEASE"), self.found("error"))
         self.edit("work.json", lambda d: d["tasks"].pop(2))
         self.assertIn(("change-without-task", "work.CH-3"), self.found("error"))
@@ -223,6 +223,23 @@ class UpgradeTests(TmpCase):
     def test_before_value_comes_from_the_current_page(self):
         self.edit("gap.json", lambda d: d["changes"][0].update(before="14"))
         self.assertIn("copied-before", self.codes("error"))
+
+    def measure(self, index, **change):
+        self.edit("goal.json", lambda d: d["success"][index].update(change))
+        return self.codes("error")
+
+    def test_goals_without_numbers(self):
+        html = self.html()
+        for text in ("The team gets a message the same day", "ทีมได้รับข้อความภายในวันเดียวกัน", "(1/3)", "(3/3)", "nobody has tried them"):
+            self.assertIn(text, html)
+        self.assertIn("not-a-number", self.measure(2, target="Faster"))
+        self.assertIn("bad-question", self.measure(3, question="It works"))
+        self.assertIn("no-progress", self.measure(3, now="Same", target="Same"))
+
+    def test_level_goal_must_move_up_a_known_scale(self):
+        self.assertIn("no-progress", self.measure(4, now="Rehearsed", target="Written"))
+        self.assertIn("bad-level", self.measure(4, target="Perfect"))
+        self.assertIn("bad-levels", self.measure(4, levels=[{"name": "None", "means": "x"}]))
 
     def test_task_cycle(self):
         self.edit("work.json", lambda d: d["tasks"][0].update(needs=["T4"]))

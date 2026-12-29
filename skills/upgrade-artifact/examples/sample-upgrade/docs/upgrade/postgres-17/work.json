@@ -39,7 +39,8 @@
    "title": "Rehearse, then upgrade",
    "detail": "Follow the deploy plan.",
    "changes": [
-    "CH-1"
+    "CH-1",
+    "CH-6"
    ],
    "needs": [
     "T1",

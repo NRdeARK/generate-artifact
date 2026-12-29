@@ -93,6 +93,19 @@
    "tasks": [
     "T3"
    ],
+   "minutes": 5,
+   "goals": [
+    "G4"
+   ]
+  },
+  {
+   "id": "A5",
+   "do": "Compare the written steps with the rehearsal results",
+   "check": "The upgrade and going back both passed as written",
+   "kind": "check",
+   "goals": [
+    "G5"
+   ],
    "minutes": 5
   }
  ],

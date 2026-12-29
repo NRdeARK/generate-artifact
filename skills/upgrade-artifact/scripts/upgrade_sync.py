@@ -44,6 +44,7 @@ SYSTEM_KINDS = ("app", "service", "database", "storage", "queue", "infrastructur
 HUMAN_KINDS = ("process", "team")
 REQUIRED_AREAS = {**{k: SPEC_AREAS for k in SYSTEM_KINDS}, **{k: ("access", "operations", "cost") for k in HUMAN_KINDS}}
 SWEEP_AREAS = ("architecture", "data", "integrations", "infrastructure", "tooling", "security", "process", "people", "cost")
+MEASURES = ("number", "state", "level")  # how a goal is measured: an amount, a sentence people can check, or a step on a named scale
 SPEC_STATES = ("verified", "assumed", "unknown")
 SOURCES = ("command", "file", "console", "doc", "person")
 LIVE_SOURCES = ("command", "file", "console")  # a doc or a person can be out of date, so they never make a fact "verified"
@@ -59,7 +60,7 @@ RISKS = ("low", "medium", "high")
 STALE_DAYS = 30
 
 TEXT_KEYS = {"title", "what", "why", "metric", "how", "summary", "caption", "role", "name", "finding", "reason", "to_find_out", "before", "after", "keeps_working_check",
-             "detail", "done_when", "goal", "pass_when", "differs_from_real", "data", "note", "fix", "decision", "do", "check", "trigger", "impact", "why_not", "option", "chosen", "flow"}
+             "detail", "done_when", "goal", "pass_when", "differs_from_real", "data", "note", "fix", "decision", "do", "check", "trigger", "impact", "why_not", "option", "chosen", "flow", "question", "means"}
 NOT_TEXT = {"checked", "source", "value", "evidence", "id", "src", "command"}
 
 
@@ -187,7 +188,8 @@ def build_entries(project):
         for key, value in data.items():
             if isinstance(value, list) and value and all(isinstance(i, dict) and isinstance(i.get("id"), str) for i in value):
                 for item in value:
-                    entries[f"{stem}.{item['id']}"] = core.flatten_text(item, TEXT_KEYS, NOT_TEXT)
+                    keys = TEXT_KEYS | {"now", "target"} if stem == "goal" and item.get("type") == "state" else TEXT_KEYS
+                    entries[f"{stem}.{item['id']}"] = core.flatten_text(item, keys, NOT_TEXT)
             else:
                 rest[key] = value
         entries[stem] = core.flatten_text(rest, TEXT_KEYS, NOT_TEXT)
@@ -221,9 +223,37 @@ def check_goal(c, p):
             c.get(item, key, where)
         if not c.get(item, "now", where, required=False):
             c.warn("no-baseline", f"{where}.now", "the starting value is unknown, so progress cannot be shown. Measure it before the upgrade.")
+        check_measure(c, item, where)
     for index, item in enumerate(c.objects(data, "out_of_scope", "goal", required=False)):
         c.get(item, "what", f"goal.out_of_scope[{index}]")
     c.diagrams(data, "diagrams", "goal")
+
+
+def check_measure(c, item, where):
+    """A goal without a number still needs an answer nobody can argue about: a yes/no question, or a place on a named scale."""
+    kind = c.enum(item, "type", MEASURES, where) if "type" in item else "number"
+    now, target = item.get("now"), item.get("target")
+    if kind == "number" and isinstance(target, str) and not re.search(r"\d", target):
+        c.error("not-a-number", f"{where}.target", "no number here. Use type 'state' with a yes/no question, or type 'level' with a scale.")
+    if kind == "state":
+        question = c.get(item, "question", where)
+        if question and not question.rstrip().endswith("?"):
+            c.error("bad-question", f"{where}.question", "write a question someone can answer yes or no after the upgrade.")
+        if now and now == target:
+            c.error("no-progress", where, "now and target are the same, so there is nothing to reach.")
+    if kind == "level":
+        levels = c.objects(item, "levels", where)
+        for index, level in enumerate(levels):
+            for key in ("name", "means"):
+                c.get(level, key, f"{where}.levels[{index}]")
+        names = [level.get("name") for level in levels]
+        if len(names) < 2 or len(set(names)) != len(names):
+            c.error("bad-levels", f"{where}.levels", "list at least two different levels, lowest first.")
+        for key, value in (("now", now), ("target", target)):
+            if value and value not in names:
+                c.error("bad-level", f"{where}.{key}", f"'{value}' is not one of the levels.")
+        if now in names and target in names and names.index(now) >= names.index(target):
+            c.error("no-progress", where, "the target must be a higher level than now. List the levels lowest first.")
 
 
 def repo_root(root):
@@ -642,7 +672,7 @@ class UpgradeSite(kit.TabbedSite):
     def tab_goal(self):
         data = self.p.data["goal"]
         rows = [[self.goal_name(g),
-                 esc(g["now"]) if g.get("now") else self.mark("unknown", "up_not_measured"), f'<strong>{esc(g["target"])}</strong>', self.tx(f"goal.{g['id']}", "how")]
+                 self.measured(g, "now"), f'<strong>{self.measured(g, "target")}</strong>', self.how_measured(g)]
                 for g in self.p.goals.values()]
         out = self.lead("up_tab_goal", self.tx("goal", "title"),
                         f'<p class="kit-lead">{self.tx("goal", "what")}</p>')
@@ -652,6 +682,28 @@ class UpgradeSite(kit.TabbedSite):
         if scope:
             out += self.section("up_out_of_scope", "<ul>" + "".join(f"<li>{self.tx('goal', f'out_of_scope.{i}.what')}</li>" for i in range(len(scope))) + "</ul>")
         return out + self.figures(data.get("diagrams"), "goal", "diagrams")
+
+    def measured(self, goal, key):
+        """The now or target value: a number as written, a translated sentence, or a level with its place on the scale."""
+        value, entry = goal.get(key), f"goal.{goal['id']}"
+        if not value:
+            return self.mark("unknown", "up_not_measured")
+        if goal.get("type") == "state":
+            return self.tx(entry, key)
+        if goal.get("type") == "level":
+            names = [level["name"] for level in goal["levels"]]
+            index = names.index(value)
+            return f'{self.tx(entry, f"levels.{index}.name")} <span class="muted">({index + 1}/{len(names)})</span>'
+        return esc(value)
+
+    def how_measured(self, goal):
+        entry = f"goal.{goal['id']}"
+        out = self.tx(entry, "how")
+        if goal.get("type") == "state":
+            out += f'<br><strong>{self.tx(entry, "question")}</strong>'
+        if goal.get("type") == "level":
+            out += '<ol class="up-levels">' + "".join(f'<li><strong>{self.tx(entry, f"levels.{i}.name")}</strong>: {self.tx(entry, f"levels.{i}.means")}</li>' for i in range(len(goal["levels"]))) + "</ol>"
+        return out
 
     def goal_name(self, goal):
         return f'<span id="g-{esc(goal["id"], quote=True)}" class="kit-anchor"><code>{esc(goal["id"])}</code> {self.tx("goal." + goal["id"], "metric")}</span>'
@@ -743,7 +795,7 @@ class UpgradeSite(kit.TabbedSite):
         out += self.section("up_changes", self.table("Changes", heads, rows) if rows else self.empty())
         kept = [[f'<code>{esc(cid)}</code> {self.comp_name(x["component"])}', self.tx(f"gap.{cid}", "keeps_working_check")] for cid, x in changes.items() if x["change"] == "kept"]
         out += self.section("up_kept", self.table("Kept as is", [self.ui("up_part"), self.ui("up_keeps_check")], kept) if kept else self.empty(), "up_kept_note")
-        goals = [[self.goal_name_plain(g), esc(g.get("now") or "?"), esc(g["target"]), " ".join(self.ref(cid, "x-") for cid, x in changes.items() if gid in (x.get("goals") or []))] for gid, g in self.p.goals.items()]
+        goals = [[self.goal_name_plain(g), self.measured(g, "now"), self.measured(g, "target"), " ".join(self.ref(cid, "x-") for cid, x in changes.items() if gid in (x.get("goals") or []))] for gid, g in self.p.goals.items()]
         return out + self.section("up_goal_cover", self.table("Goal coverage", [self.ui(k) for k in ("up_measure", "up_now", "up_target", "up_moved_by")], goals))
 
     def goal_name_plain(self, goal):

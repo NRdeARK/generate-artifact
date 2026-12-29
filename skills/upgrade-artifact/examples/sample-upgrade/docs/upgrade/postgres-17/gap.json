@@ -44,7 +44,7 @@
    "why": "Today nobody would notice a broken export.",
    "risk": "low",
    "goals": [
-    "G3"
+    "G4"
    ]
   },
   {
@@ -58,6 +58,18 @@
    "component": "CMP-RELEASE",
    "change": "kept",
    "keeps_working_check": "The next normal release goes out as usual"
+  },
+  {
+   "id": "CH-6",
+   "component": "CMP-ROUTINE",
+   "name": "Upgrade routine",
+   "change": "added",
+   "after": "Written steps for upgrading and going back, both rehearsed",
+   "why": "No written routine exists, so the next upgrade would start from zero.",
+   "risk": "low",
+   "goals": [
+    "G5"
+   ]
   }
  ]
 }

@@ -713,8 +713,8 @@ class UpgradeSite(kit.TabbedSite):
         data, comps = self.p.data["current"], self.p.components
         all_specs = [(comp, spec, index) for comp, spec, index in self.p.specs.values()]
         out = self.hero("current", f'<p class="kit-lead">{self.tx("current", "summary")}</p><p class="muted">{self.ui("up_as_of")} {esc(data["as_of"])}</p>')
-        out += self.section("up_architecture", self.figures(data.get("diagrams"), "current", "diagrams") or self.empty("up_no_diagram"))
         out += self.section("up_unverified", self.unverified(all_specs), "up_unverified_note", "unverified")
+        out += self.section("up_architecture", self.figures(data.get("diagrams"), "current", "diagrams") or self.empty("up_no_diagram"))
         out += self.section("up_coverage", self.coverage(comps), "up_coverage_note")
         sweep = {item["area"]: (i, item) for i, item in enumerate(data["surroundings"])}
         rows = [[self.ui(f"up_sweep_{area}"), self.tx("current", f"surroundings.{sweep[area][0]}.finding"), ", ".join(self.comp_name(x) for x in sweep[area][1].get("components") or []) or "&ndash;"]
@@ -725,7 +725,7 @@ class UpgradeSite(kit.TabbedSite):
     def unverified(self, all_specs):
         open_specs = [(comp, spec, i) for comp, spec, i in all_specs if spec["status"] != "verified"]
         if not open_specs:
-            return f'<p>{self.mark("ok", "up_all_verified")}</p>'
+            return f'<p>{self.ui("up_all_verified")}</p>'
         open_specs.sort(key=lambda x: (not x[1].get("critical"), x[1]["status"] != "unknown"))
         rows = []
         for comp, spec, index in open_specs:
@@ -777,7 +777,6 @@ class UpgradeSite(kit.TabbedSite):
     def tab_gap(self):
         data, changes = self.p.data["gap"], self.p.changes
         out = self.hero("gap", f'<p class="kit-lead">{self.tx("gap", "summary")}</p>')
-        out += self.stats([(sum(1 for x in changes.values() if x["change"] == kind), self.ui(f"up_ch_{kind}")) for kind in CHANGES])
         pair = {k: self.figure(data[f"diagram_{k}"], "gap", f"diagram_{k}.caption") for k in ("before", "after") if data.get(f"diagram_{k}")}
         if len(pair) == 2:
             out += self.section("up_picture", self.part("pair", attrs="", before=pair["before"], after=pair["after"], compare=self.part("compare_button")))

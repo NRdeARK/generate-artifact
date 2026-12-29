@@ -36,6 +36,8 @@ Every later page builds on it, so the format forces the work and the page shows 
 6. **Try to prove yourself wrong** before showing it: compare config with the running system, look for callers nobody mentioned, and check one level past each edge of the diagram.
 7. Tell the user in chat which facts are assumed or unknown, critical ones first. Only the user can accept a critical unverified fact; record their words in `accepted`.
 
+No totals such as "31 of 32 checked", on the page or in chat: they only count what someone thought to look at, and nobody acts on them. Name the open points instead.
+
 The page shows no approval status: a later tab being there already says the earlier ones are settled. Approval lives in `progress.json` and the chat.
 
 If an approved page changes later, show the user the change and get it approved again; later stages cannot be approved until then.

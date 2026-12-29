@@ -424,6 +424,49 @@
     };
   }
 
+  /* ---- clickable map: a box or an arrow shows its own panel under the map; a link to a panel picks it first ---- */
+  function initExplore() {
+    if (document.body.classList.contains("print")) return;
+    document.querySelectorAll(".up-explore").forEach(function (root) {
+      var panels = Array.prototype.slice.call(root.querySelectorAll(".up-panel"));
+      var map = root.querySelector(".up-map-scroll");
+      function pick(id) {
+        if (!panels.some(function (p) { return p.id === id; })) return null;
+        panels.forEach(function (p) { p.classList.toggle("on", p.id === id); });
+        root.querySelectorAll("[data-show]").forEach(function (el) {
+          var on = el.dataset.show === id;
+          el.classList.toggle("on", on);
+          if (el.tagName === "BUTTON") el.setAttribute("aria-pressed", String(on));
+        });
+        return document.getElementById(id);
+      }
+      /* on a narrow screen the map scrolls sideways: bring the picked spot into sight */
+      function center() {
+        var spot = root.querySelector('button[aria-pressed="true"]');
+        if (spot) map.scrollLeft = spot.offsetLeft - (map.clientWidth - spot.offsetWidth) / 2;
+      }
+      /* keep the map in view when a link elsewhere on the page leads to a panel */
+      function pickLinked(hash) {
+        var panel = pick(decodeURIComponent(hash.slice(1)));
+        if (!panel) return;
+        var header = document.querySelector(".top");
+        panel.style.scrollMarginTop = map.offsetHeight + (header ? header.offsetHeight : 0) + 12 + "px";
+        center();
+      }
+      root.classList.add("on");
+      pick(root.dataset.start);
+      pickLinked(location.hash);
+      if (window.ResizeObserver) new ResizeObserver(center).observe(map); /* also fires when its tab opens */
+      window.addEventListener("hashchange", function () { pickLinked(location.hash); });
+      document.addEventListener("click", function (e) {
+        var link = e.target.closest('a[href^="#"]');
+        if (link) { pickLinked(link.getAttribute("href")); return; }
+        var spot = e.target.closest("[data-show]");
+        if (spot && root.contains(spot)) pick(spot.dataset.show);
+      });
+    });
+  }
+
   /* ---- one page, several tabs: #intent, #tab1..#tab5 pick the section; any other #id opens the tab that holds it ---- */
   function initTabs(track) {
     var sections = Array.prototype.slice.call(document.querySelectorAll(".tab-section"));
@@ -486,6 +529,7 @@
     var savedView = null;
     try { savedView = localStorage.getItem(TABLE_VIEW_KEY); } catch (err) { /* default */ }
     setTableView(savedView === "cards" ? "cards" : "flip", false);
+    initExplore();
     initTabs(initSideIndex());
     if (document.body.classList.contains("print")) expandAllFragments();
   }

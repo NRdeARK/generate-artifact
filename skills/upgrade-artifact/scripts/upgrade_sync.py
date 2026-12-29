@@ -30,6 +30,7 @@ if not (SHARED_DIR / "page_kit.py").is_file():
 sys.path.insert(0, str(SHARED_DIR))
 import artifact_core as core  # noqa: E402
 import page_kit as kit  # noqa: E402
+import system_map  # noqa: E402
 import timing  # noqa: E402
 from artifact_core import DataError, Finding, esc  # noqa: E402
 
@@ -60,7 +61,7 @@ RISKS = ("low", "medium", "high")
 STALE_DAYS = 30
 
 TEXT_KEYS = {"title", "what", "why", "metric", "how", "summary", "caption", "role", "name", "finding", "reason", "to_find_out", "before", "after", "keeps_working_check",
-             "detail", "done_when", "goal", "pass_when", "differs_from_real", "data", "note", "fix", "decision", "do", "check", "trigger", "impact", "why_not", "option", "chosen", "flow", "question", "means", "trigger", "relies_on", "if_it_fails"}
+             "detail", "done_when", "goal", "pass_when", "differs_from_real", "data", "note", "fix", "decision", "do", "check", "trigger", "impact", "why_not", "option", "chosen", "flow", "question", "means", "trigger", "relies_on", "if_it_fails", "short", "plain"}
 NOT_TEXT = {"checked", "source", "value", "evidence", "id", "src", "command"}
 
 
@@ -114,6 +115,11 @@ class Project:
         """{link id: (component it starts from, link, index)}: every arrow between two parts."""
         return {link["id"]: (comp, link, index) for comp in self.components.values()
                 for index, link in enumerate(comp.get("depends_on") or []) if isinstance(link, dict) and isinstance(link.get("id"), str)}
+
+    def arrows(self, known):
+        """[(link id, from, to)] in the direction things move."""
+        return [(lid, *((link["to"], comp["id"]) if link.get("moves") == "in" else (comp["id"], link["to"])))
+                for lid, (comp, link, _) in self.links.items() if link.get("to") in known and link["to"] != comp["id"]]
 
     @property
     def changes(self):
@@ -424,6 +430,7 @@ def check_current(c, p):
             c.warn("no-critical-fact", f"current.{comp['id']}", "no fact is marked critical. Which one would change the plan if it were wrong? Mark it.")
     if comps and not any(s.get("critical") is True for _, s, _ in p.specs.values()):
         c.error("no-critical-fact", "current", "nothing is marked critical, so nothing guards the later pages.")
+    check_map(c, p, data, comps)
     sweep = {}
     for index, item in enumerate(c.objects(data, "surroundings", "current")):
         where = f"current.surroundings[{index}]"
@@ -436,6 +443,36 @@ def check_current(c, p):
     for area in SWEEP_AREAS:
         if area not in sweep:
             c.error("sweep-missing", f"current.surroundings.{area}", "say what was found here, or that you looked and nothing applies.")
+
+
+def check_map(c, p, data, comps):
+    """The clickable map must hold every part and every arrow, or the reader cannot find what is missing."""
+    spots = c.get(data, "map", "current", dict)
+    if spots is None or not comps:
+        return
+    cells, known = {}, {comp["id"] for comp in comps}
+    for cid, cell in spots.items():
+        where = f"current.map.{cid}"
+        if cid not in known:
+            c.error("bad-ref", where, "is not a listed component.")
+        elif not (isinstance(cell, list) and len(cell) == 2 and all(type(n) is int and 0 <= n <= 9 for n in cell)):
+            c.error("bad-shape", where, "use [column, row], whole numbers from 0.")
+        elif tuple(cell) in cells.values():
+            c.error("map-overlap", where, f"another part is already at {cell}.")
+        else:
+            cells[cid] = tuple(cell)
+    for comp in comps:
+        if comp["id"] not in spots:
+            c.error("not-on-map", f"current.map.{comp['id']}", "give it a place as [column, row].")
+        if len(comp.get("short") or comp.get("name") or "") > 22:
+            c.error("too-long", f"current.{comp['id']}.short", "the box holds 22 characters. Add a shorter 'short'.")
+    for lid, (_, link, _) in p.links.items():
+        label = c.get(link, "short", f"current.{lid}")
+        if label and len(label) > 16:
+            c.error("too-long", f"current.{lid}.short", "an arrow holds 16 characters.")
+    if len(cells) == len(known):
+        for lid in system_map.layout(cells, p.arrows(known))[1]:
+            c.error("map-blocked", f"current.{lid}", "its arrow would run through another box. Move one of the parts on the map.")
 
 
 def check_gap(c, p):
@@ -751,15 +788,13 @@ class UpgradeSite(kit.TabbedSite):
         all_specs = [(comp, spec, index) for comp, spec, index in self.p.specs.values()]
         out = self.hero("current", f'<p class="kit-lead">{self.tx("current", "summary")}</p><p class="muted">{self.ui("up_as_of")} {esc(data["as_of"])}</p>')
         out += self.section("up_architecture", self.figures(data.get("diagrams"), "current", "diagrams") or self.empty("up_no_diagram"))
+        out += self.section("up_explore", self.explore(), "up_explore_note")
         out += self.section("up_unverified", self.unverified(all_specs), "up_unverified_note", "unverified")
-        out += self.section("up_link_details", self.link_details(), "up_link_details_note")
         sweep = {item["area"]: (i, item) for i, item in enumerate(data["surroundings"])}
         rows = [[self.ui(f"up_sweep_{area}"), self.tx("current", f"surroundings.{sweep[area][0]}.finding"), ", ".join(self.comp_name(x) for x in sweep[area][1].get("components") or []) or "&ndash;"]
                 for area in SWEEP_AREAS if area in sweep]
         out += self.section("up_surroundings", self.table("Surroundings", [self.ui(k) for k in ("up_area", "up_found", "up_parts")], rows), "up_surroundings_note")
-        # the last two sections are for looking things up
-        out += self.section("up_coverage", self.coverage(comps), "up_coverage_note")
-        return out + self.section("up_parts", "".join(self.component(comp) for comp in comps.values()))
+        return out + self.section("up_coverage", self.coverage(comps), "up_coverage_note")
 
     def unverified(self, all_specs):
         facts = [(comp, spec, f"specs.{i}") for comp, spec, i in all_specs] + [(comp, link, f"depends_on.{i}") for comp, link, i in self.p.links.values()]
@@ -777,26 +812,35 @@ class UpgradeSite(kit.TabbedSite):
         return self.table("Facts not verified", [self.ui(k) for k in ("up_fact", "up_status", "up_to_find_out")], rows)
 
     def link_name(self, comp, link):
-        """Reads in the direction things move, like the arrow in the diagram."""
-        ends = [self.tx("current." + comp["id"], "name"), self.tx("current." + link["to"], "name")]
+        """Reads in the direction things move, with the same words as the map."""
+        ends = [self.short_name(comp["id"]), self.short_name(link["to"])]
         return " &rarr; ".join(reversed(ends) if link.get("moves") == "in" else ends)
 
-    def link_details(self):
-        """Critical arrows as full cards, the others as one line each."""
-        links = list(self.p.links.values())
-        full = "".join(self.link(*item) for item in links if item[1].get("critical"))
-        rows = [self.link_row(*item) for item in links if not item[1].get("critical")]
-        if not rows:
-            return full
-        table = self.table("Simple connections", [self.ui(k) for k in ("up_flow", "up_connection")], rows)
-        return full + (f'<h3 class="up-simple">{self.ui("up_simple_links")}</h3>' if full else "") + table
+    def explore(self):
+        """One map, one panel: pick a box or an arrow and read about it right there. Without scripts, and in print, every panel shows."""
+        comps, links = self.p.components, self.p.links
+        cells = {cid: tuple(cell) for cid, cell in self.p.data["current"]["map"].items()}
+        width, height = system_map.size(cells.values())
+        wires, buttons = [], []
+        for lid, points in system_map.layout(cells, self.p.arrows(set(comps)))[0].items():
+            comp, link, index = links[lid]
+            line = "M" + " L".join(f"{x:g} {y:g}" for x, y in points)
+            show, (x, y) = f'data-show="l-{esc(lid, quote=True)}"', system_map.label_spot(points)
+            wires.append(f'<g {show}><path class="up-wire-hit" d="{line}"/><path class="up-wire" d="{line}"/></g>')
+            buttons.append(f'<button type="button" class="up-tag{self.doubt([link])}" {show} style="left:{x:g}px;top:{y:g}px">{self.tx("current." + comp["id"], f"depends_on.{index}.short")}</button>')
+        for cid, comp in comps.items():
+            x, y = system_map.box(cells[cid])
+            buttons.append(f'<button type="button" class="up-node{self.doubt(comp["specs"])}" data-show="c-{esc(cid, quote=True)}" style="left:{x}px;top:{y}px;width:{system_map.BOX_W}px;height:{system_map.BOX_H}px">{self.short_name(cid)}</button>')
+        start = next((f"l-{lid}" for lid, (_, link, _) in links.items() if link.get("critical")), f"c-{next(iter(comps))}")
+        panels = "".join(self.link(*item) for item in links.values()) + "".join(self.component(comp) for comp in comps.values())
+        return self.part("up_explore", start=esc(start, quote=True), width=width, height=height, wires="".join(wires), buttons="".join(buttons), panels=panels)
 
-    def link_row(self, comp, link, index):
-        key, at = f"current.{comp['id']}", f"depends_on.{index}"
-        rows = self.link_facts(comp, link, index)
-        doubt = "" if link["status"] == "verified" else f" {self.mark(spec_state(link))}"
-        return [f'<span id="l-{esc(link["id"], quote=True)}" class="kit-anchor">{self.tx(key, f"{at}.flow")}{doubt}</span>' + (f'<details><summary>{self.ui("up_more")}</summary><dl class="up-rows">{rows}</dl></details>' if rows else ""),
-                self.link_name(comp, link)]
+    def doubt(self, items):
+        return "" if all(item["status"] == "verified" for item in items) else " open"
+
+    def short_name(self, cid):
+        key = f"current.{cid}"
+        return self.tx(key, "short" if self.p.components[cid].get("short") else "name")
 
     def link_facts(self, comp, link, index):
         """One label and one answer per row, always in the same order, so every connection reads the same way."""
@@ -840,12 +884,17 @@ class UpgradeSite(kit.TabbedSite):
                          f'<code>{esc(spec["value"])}</code>' if spec.get("value") else "?", self.mark(spec_state(spec)), origin, proof])
         table = self.table(f"Facts: {comp['name']}", [self.ui(k) for k in ("up_fact", "up_value", "up_status", "up_source", "up_proof")], rows)
         waived = "".join(f'<li><strong>{self.ui("up_area_" + n["area"])}:</strong> {self.tx(key, f"not_applicable.{i}.reason")}</li>' for i, n in enumerate(comp.get("not_applicable") or []))
-        uses = "".join(f'<li>&rarr; {self.comp_name(d["to"])}: <a class="ref" href="#l-{esc(d["id"], quote=True)}">{self.tx(key, f"depends_on.{i}.flow")}</a></li>' for i, d in enumerate(comp.get("depends_on") or []))
-        used = "".join(f'<li>&larr; {self.comp_name(o["id"])}: <a class="ref" href="#l-{esc(d["id"], quote=True)}">{self.tx("current." + o["id"], f"depends_on.{i}.flow")}</a></li>'
-                       for o in self.p.components.values() for i, d in enumerate(o.get("depends_on") or []) if d["to"] == comp["id"])
-        issues = "".join(f'<li>{self.tx(key, f"issues.{i}.what")}</li>' for i in range(len(comp.get("issues") or [])))
-        return self.part("up_component", id=esc(comp["id"], quote=True), name=self.tx(key, "name"), kind=self.ui(f"up_kind_{comp['kind']}"), role=self.tx(key, "role"), table=table,
-                         links=self.block("up_connections", uses + used), issues=self.block("up_issues", issues), waived=self.block("up_not_applicable", waived))
+        need = [(self.tx(key, f"specs.{i}.name"), self.plain(key, i, spec), "") for i, spec in enumerate(comp.get("specs") or []) if spec.get("critical") or spec["status"] != "verified"]
+        watch = "".join(f'<li>{self.tx(key, f"issues.{i}.what")}</li>' for i in range(len(comp.get("issues") or [])))
+        if watch:
+            need.append((self.ui("up_watch"), f"<ul>{watch}</ul>", ' class="up-risk"'))
+        facts = "".join(f"<div{cls}><dt>{label}</dt><dd>{text}</dd></div>" for label, text, cls in need)
+        return self.part("up_component", id=esc(comp["id"], quote=True), name=self.tx(key, "name"), role=self.tx(key, "role"), facts=facts, table=table, waived=self.block("up_not_applicable", waived))
+
+    def plain(self, key, index, spec):
+        """A fact in everyday words when the data has them, else its exact value; anything not verified says so."""
+        text = self.tx(key, f"specs.{index}.plain") if spec.get("plain") else f'<code>{esc(spec["value"])}</code>' if spec.get("value") else ""
+        return text if spec["status"] == "verified" else f'{text} {self.mark(spec_state(spec))} {self.tx(key, f"specs.{index}.to_find_out")}'
 
     def block(self, title_key, items):
         return f'<div><span class="lbl">{self.ui(title_key)}</span><ul>{items}</ul></div>' if items else ""

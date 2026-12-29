@@ -31,28 +31,33 @@
   }
  },
  "current.CMP-DB": {
-  "source_hash": "a83a3fbc0b91",
+  "source_hash": "00ec8f84ace0",
   "text": {
    "name": "ฐานข้อมูลโปรเจกต์",
    "role": "เก็บทุกโปรเจกต์ สถานะ และประวัติสถานะ",
    "specs.0.name": "เวอร์ชันของ engine",
+   "specs.0.plain": "PostgreSQL 14",
    "specs.1.name": "ขนาดข้อมูล",
+   "specs.1.plain": "31 GB จากดิสก์ 50 GB",
    "specs.2.name": "ขนาดเครื่อง",
    "specs.3.name": "Extension ที่ใช้อยู่",
+   "specs.3.plain": "มี 2 ตัว และต้องมีบนเวอร์ชันใหม่ด้วย",
    "specs.4.name": "ตารางที่ใหญ่ที่สุด",
    "specs.5.name": "เข้าถึงได้จาก",
    "specs.6.name": "สำรองข้อมูลอัตโนมัติ",
+   "specs.6.plain": "ทุกวัน เก็บไว้ 7 วัน",
    "specs.7.name": "ค่าใช้จ่ายต่อเดือน",
    "specs.7.to_find_out": "ดูบิลเดือนล่าสุดในหน้า billing",
    "issues.0.what": "ไม่ได้ลองกู้ข้อมูลเลยตั้งแต่เดือนสิงหาคม"
   }
  },
  "current.CMP-API": {
-  "source_hash": "1c3f17c3dbb2",
+  "source_hash": "f319f6504dbf",
   "text": {
    "name": "Status API",
    "role": "Service เดียวที่เขียนข้อมูลลงฐานข้อมูล",
    "specs.0.name": "Driver ของฐานข้อมูล",
+   "specs.0.plain": "psycopg2 2.9.9 ตัวที่คุยกับฐานข้อมูล",
    "specs.1.name": "Connection pool",
    "specs.2.name": "ชั่วโมงที่ใช้งานหนักสุด",
    "specs.3.name": "การ login ฐานข้อมูล",
@@ -71,20 +76,23 @@
    "depends_on.0.carries.2.detail": "เปิดค้างไว้ 2 ถึง 20 เส้น",
    "depends_on.0.trigger": "ทุกคำขอ ช่วงพีคราว 40 ครั้งต่อวินาที",
    "depends_on.0.relies_on": "DATABASE_URL จากที่เก็บความลับ และ psycopg2 2.9.9 ต้องล็อกอินได้",
-   "depends_on.0.if_it_fails": "ทั้งสอง endpoint จะ error ส่วน API จะต่อใหม่เองไหมยังไม่รู้ (ดูในข้อมูลของ API)"
+   "depends_on.0.if_it_fails": "ทั้งสอง endpoint จะ error ส่วน API จะต่อใหม่เองไหมยังไม่รู้ (ดูในข้อมูลของ API)",
+   "depends_on.0.short": "อ่านและเขียน"
   }
  },
  "current.CMP-EXPORT": {
-  "source_hash": "fe7e1ca12625",
+  "source_hash": "da95ce03ba4a",
   "text": {
    "name": "งาน export รายสัปดาห์",
    "role": "คัดลอกประวัติสถานะออกเป็นไฟล์ทุกวันอาทิตย์",
    "specs.0.name": "เวอร์ชันของ pg_dump",
+   "specs.0.plain": "เวอร์ชัน 14 และต้องไม่เก่ากว่าเซิร์ฟเวอร์",
    "specs.1.name": "ตารางเวลา",
    "specs.2.name": "เวลาต่อรอบ",
    "specs.3.name": "อ่านอะไรบ้าง",
    "specs.4.name": "ถ้าล้มเหลวใครรู้",
    "specs.4.to_find_out": "ทำให้งานบน staging ล้มเหลว แล้วดูว่ามีข้อความแจ้งไหม",
+   "specs.4.plain": "ไม่มีใคร",
    "not_applicable.0.reason": "ไม่มีระบบไหนเรียกใช้",
    "not_applicable.1.reason": "ใช้ login เดียวกับ API",
    "not_applicable.2.reason": "ทำงานบนเครื่องของ API",
@@ -94,11 +102,12 @@
    "depends_on.0.trigger": "อาทิตย์ 02:00 ใช้เวลาราว 11 นาที",
    "depends_on.0.relies_on": "pg_dump ต้องไม่เก่ากว่าเซิร์ฟเวอร์",
    "depends_on.0.if_it_fails": "สัปดาห์นั้นจะไม่มีไฟล์ และไม่มีใครได้รับแจ้ง",
+   "depends_on.0.short": "อ่านทุกสัปดาห์",
    "issues.0.what": "pg_dump รุ่นเก่าจะไม่ยอมอ่าน server รุ่นใหม่กว่า"
   }
  },
  "current.CMP-RELEASE": {
-  "source_hash": "7b5ddfcababa",
+  "source_hash": "050dac8f6f2f",
   "text": {
    "name": "ขั้นตอนปล่อยระบบ",
    "role": "วิธีที่การเปลี่ยนแปลงขึ้นระบบจริง",
@@ -113,7 +122,8 @@
    "depends_on.0.trigger": "เมื่อหนึ่งในสองคนที่มีสิทธิ์ปล่อยเวอร์ชัน",
    "depends_on.0.relies_on": "ต้องอยู่ในกลุ่ม prod-admin",
    "depends_on.0.if_it_fails": "เวอร์ชันที่รันอยู่ยังทำงานต่อ",
-   "depends_on.0.to_find_out": "ดูการปล่อยบน staging หนึ่งครั้งแล้วจดทุกขั้น"
+   "depends_on.0.to_find_out": "ดูการปล่อยบน staging หนึ่งครั้งแล้วจดทุกขั้น",
+   "depends_on.0.short": "ปล่อยเวอร์ชัน"
   }
  },
  "current": {

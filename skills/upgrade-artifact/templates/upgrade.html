@@ -1,9 +1,21 @@
+<!--part:up_explore-->
+<div class="up-explore" data-start="{{start}}">
+  <div class="up-map-scroll" tabindex="0"><div class="up-map" style="width:{{width}}px;height:{{height}}px">
+    <svg width="{{width}}" height="{{height}}" aria-hidden="true"><defs>
+      <marker id="up-arrow" markerWidth="9" markerHeight="8" refX="8" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path class="up-head" d="M0 0 L9 4 L0 8 Z"/></marker>
+      <marker id="up-arrow-on" markerWidth="11" markerHeight="10" refX="9" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path class="up-head-on" d="M0 0 L11 5 L0 10 Z"/></marker>
+    </defs>{{wires}}</svg>
+    {{buttons}}
+  </div></div>
+  <div class="up-panels" aria-live="polite">{{panels}}</div>
+</div>
+<!--/part-->
 <!--part:up_component-->
-<article class="card up-comp" id="c-{{id}}">
-  <header><h3>{{name}}</h3><span class="pill">{{kind}}</span> <code>{{id}}</code></header>
-  <p class="kit-body">{{role}}</p>
-  {{table}}
-  <div class="up-comp-notes">{{links}}{{issues}}{{waived}}</div>
+<article class="card up-panel" id="c-{{id}}">
+  <h3>{{name}}</h3>
+  <p class="up-role">{{role}}</p>
+  <dl class="up-rows">{{facts}}</dl>
+  <details><summary>{{ui:up_all_facts}}</summary>{{table}}{{waived}}</details>
 </article>
 <!--/part-->
 <!--part:up_decision-->
@@ -31,7 +43,7 @@
 <li class="kit-step" id="{{id}}"><span class="kit-step-num">{{num}}</span><div><div class="kit-step-do">{{do}}</div><div>{{tags}}</div>{{command}}<p><strong>{{ui:up_check}}:</strong> {{check}}</p>{{note}}</div><div class="kit-step-time">{{time}}</div></li>
 <!--/part-->
 <!--part:up_link-->
-<article class="card up-link" id="l-{{id}}">
+<article class="card up-panel" id="l-{{id}}">
   <h3>{{flow}} {{status}}</h3>
   <p class="up-route">{{name}} {{label}}</p>
   <dl class="up-rows">{{rows}}</dl>

@@ -17,6 +17,7 @@ for folder in (REPO / "shared", UPGRADE / "scripts", PAGE / "scripts"):
 
 import artifact_core as core  # noqa: E402
 import page_sync as ps  # noqa: E402
+import system_map  # noqa: E402
 import timing  # noqa: E402
 import upgrade_sync as up  # noqa: E402
 
@@ -171,16 +172,43 @@ class UpgradeTests(TmpCase):
 
     def test_current_page_goes_from_the_picture_to_the_lookup_tables(self):
         html = self.html()
-        titles = ["Architecture today", "What we do not know yet", "What goes through each connection", "Surroundings", "Where we looked"]
+        titles = ["Architecture today", "Look closer", "What we do not know yet", "Surroundings", "Where we looked"]
         spots = [re.search(rf"<h2[^>]*>(?:(?!</h2>).)*{title}", html, re.S).start() for title in titles]
         self.assertEqual(spots, sorted(spots))
 
-    def test_a_simple_link_needs_only_one_sentence_and_shows_as_a_row(self):
+    def test_a_simple_link_needs_only_one_sentence(self):
         self.link(lambda l: [l.pop(k) for k in ("carries", "trigger", "relies_on", "if_it_fails")], component=3)
         self.assertFalse(any("RELEASE-API" in where for _, where in self.found("error")))
+
+    def test_map_shows_every_part_and_arrow_with_its_own_panel(self):
         html = self.html()
-        self.assertIn('<article class="card up-link" id="l-API-DB"', html)
-        self.assertNotIn('<article class="card up-link" id="l-RELEASE-API"', html)
+        for ident in ("c-CMP-DB", "c-CMP-API", "c-CMP-EXPORT", "c-CMP-RELEASE", "l-API-DB", "l-EXPORT-DB", "l-RELEASE-API"):
+            self.assertRegex(html, f'<button type="button" [^>]*data-show="{ident}"')
+            self.assertIn(f'<article class="card up-panel" id="{ident}"', html)
+
+    def test_map_problems_are_errors(self):
+        def place(**cells):
+            self.edit("current.json", lambda d: d["map"].update({k.replace("_", "-"): v for k, v in cells.items()}))
+        place(CMP_DB=[1, 0])
+        self.assertIn("map-overlap", self.codes("error"))
+        place(CMP_DB=[2, 0], CMP_API=[0, 1], CMP_RELEASE=[1, 0], CMP_EXPORT=[1, 1])
+        self.assertIn("map-blocked", self.codes("error"))
+        self.edit("current.json", lambda d: d["map"].pop("CMP-DB"))
+        self.assertIn("not-on-map", self.codes("error"))
+        self.link(lambda l: l.update(short="far too long for an arrow"))
+        self.assertIn("too-long", self.codes("error"))
+
+    def test_map_arrows_never_cross_a_box(self):
+        cells = {"A": (0, 0), "B": (1, 1), "C": (2, 0), "D": (0, 2), "E": (2, 2)}
+        links = [("ab", "A", "B"), ("ac", "A", "C"), ("ae", "A", "E"), ("db", "D", "B"), ("ca", "C", "A"), ("bc", "B", "C"), ("ad", "A", "D")]
+        routes, blocked = system_map.layout(cells, links)
+        self.assertFalse(blocked)
+        for ident, points in routes.items():
+            for (x1, y1), (x2, y2) in zip(points, points[1:]):
+                for cell in cells.values():
+                    left, top = system_map.box(cell)
+                    inside = max(x1, x2) > left and min(x1, x2) < left + system_map.BOX_W and max(y1, y2) > top and min(y1, y2) < top + system_map.BOX_H
+                    self.assertFalse(inside, f"{ident} crosses {cell}")
 
     def test_every_link_must_be_addressed_by_a_change(self):
         self.edit("gap.json", lambda d: [x.pop("links", None) for x in d["changes"] if x["id"] == "CH-5"])

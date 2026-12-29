@@ -30,3 +30,14 @@
 <!--part:up_step-->
 <li class="kit-step" id="{{id}}"><span class="kit-step-num">{{num}}</span><div><div class="kit-step-do">{{do}}</div><div>{{tags}}</div>{{command}}<p><strong>{{ui:up_check}}:</strong> {{check}}</p>{{note}}</div><div class="kit-step-time">{{time}}</div></li>
 <!--/part-->
+<!--part:up_link-->
+<article class="card up-link" id="l-{{id}}">
+  <header><h3>{{name}}</h3>{{label}} {{status}}</header>
+  <p class="kit-body">{{flow}}</p>
+  <div class="up-link-body">
+    <div><span class="lbl">{{ui:up_carries}}</span><ul>{{carries}}</ul></div>
+    <dl class="up-facts"><div><dt>{{ui:up_link_when}}</dt><dd>{{trigger}}</dd></div><div><dt>{{ui:up_relies_on}}</dt><dd>{{relies}}</dd></div><div><dt>{{ui:up_if_it_fails}}</dt><dd>{{fails}}</dd></div></dl>
+  </div>
+  {{proof}}
+</article>
+<!--/part-->

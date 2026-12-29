@@ -17,8 +17,10 @@ Every top-level file has `"schema": "upgrade/1"`; round files do not. Ids use le
 
 ## current.json
 - `summary`, `as_of` (YYYY-MM-DD), `diagrams[]`
-- `components[]`: `id`, `name`, `role`, `kind`, `specs[]`, `depends_on[] {to, flow}`, `not_applicable[] {area, reason}`, `issues[] {what}`
+- `components[]`: `id`, `name`, `role`, `kind`, `specs[]`, `depends_on[]` (the connections, below), `not_applicable[] {area, reason}`, `issues[] {what}`
   - `kind`: app, service, database, storage, queue, infrastructure, tool, external (all eight areas required); process, team (access, operations, cost required)
+- `depends_on[]`: one entry per arrow. `id` (unique on the page), `to`, `flow` (one sentence), `label` (the words on the arrow in the diagram), `trigger` (when it happens), `relies_on` (names, paths, versions or logins that must stay the same), `if_it_fails`, and `status`, `source`, `checked`, `critical`, `to_find_out`, `accepted` with the same rules as a fact
+  - `carries[] {name, detail}`: every single thing that goes through, by name. "Sends notifications" is not enough: list each notification, what it says and who gets it. The same for pages, files, commands, tables and events. Read the list from the code or the running system
 - `specs[]`: `id`, `area`, `name`, `status`, `critical`, plus:
 
 | status | needs |
@@ -40,6 +42,7 @@ At least one fact must be `critical`; a system part without one gives a warning.
   - added / changed / removed: `why`, `risk` (low, medium, high), `goals[]`; also `after` unless removed; `name` when added
   - `spec`: id of the fact that changes. The "before" value is then read from the current page; do not copy it. Without `spec`, write `before`
   - kept: `keeps_working_check`
+- `links[]`: ids of the connections this entry covers. Every connection must be named in at least one entry, kept ones included
 - Every component needs an entry, and every goal needs a change that moves it.
 
 ## work.json

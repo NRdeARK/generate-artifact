@@ -136,6 +136,9 @@ class UpgradeTests(TmpCase):
     def spec(self, change, component=0, index=0):
         self.edit("current.json", lambda d: change(d["components"][component]["specs"][index]))
 
+    def link(self, change, component=1, index=0):
+        self.edit("current.json", lambda d: change(d["components"][component]["depends_on"][index]))
+
     def only(self, *keep):
         for tab, rel in up.FILES.items():
             if tab not in keep:
@@ -147,6 +150,39 @@ class UpgradeTests(TmpCase):
         code, _ = quiet(up.main, "render", str(self.dir))
         self.assertEqual(code, 0)
         return (self.dir / "build" / "index.html").read_text(encoding="utf-8")
+
+    def test_every_link_lists_what_goes_through_it(self):
+        self.link(lambda l: l.update(carries=[]))
+        self.assertIn("empty-link", self.codes("error"))
+
+    def test_link_needs_when_what_it_relies_on_and_what_fails(self):
+        for key in ("trigger", "relies_on", "if_it_fails", "carries"):
+            with self.subTest(key=key):
+                kept = {}
+                self.link(lambda l: kept.update({key: l.pop(key)}))
+                self.assertTrue(any(code == "missing-field" and "API-DB" in where for code, where in self.found("error")))
+                self.link(lambda l: l.update(kept))
+
+    def test_verified_link_needs_proof_and_critical_unknown_link_blocks(self):
+        self.link(lambda l: l.pop("checked"))
+        self.assertTrue(any("API-DB" in where for _, where in self.found("error")))
+        self.link(lambda l: (l.update(status="unknown", to_find_out="Read the code."), l.pop("source"), l.pop("carries")))
+        self.assertIn(("critical-unverified", "current.CMP-API.API-DB"), self.found("error"))
+
+    def test_every_link_must_be_addressed_by_a_change(self):
+        self.edit("gap.json", lambda d: [x.pop("links", None) for x in d["changes"] if x["id"] == "CH-5"])
+        self.assertIn(("link-unaddressed", "gap.RELEASE-API"), self.found("error"))
+
+    def test_label_must_match_the_diagram(self):
+        self.link(lambda l: l.update(label="NOT ON THE PICTURE"))
+        self.assertIn("label-not-drawn", self.codes("warning"))
+
+    def test_page_opens_every_link_and_names_the_unsure_one(self):
+        html = self.html()
+        for lid in ("API-DB", "EXPORT-DB", "RELEASE-API"):
+            self.assertIn(f'id="l-{lid}"', html)
+        self.assertIn("POST /status", html)
+        self.assertIn("Watch one release on staging", html)
 
     def test_sample_is_clean(self):
         self.assertEqual([str(f) for f in up.validate(up.Project(self.dir)) if f.severity == "error"], [])

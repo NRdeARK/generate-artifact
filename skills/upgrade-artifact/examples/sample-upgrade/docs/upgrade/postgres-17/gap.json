@@ -21,6 +21,10 @@
    "goals": [
     "G1",
     "G2"
+   ],
+   "links": [
+    "API-DB",
+    "EXPORT-DB"
    ]
   },
   {
@@ -33,6 +37,9 @@
    "risk": "medium",
    "goals": [
     "G3"
+   ],
+   "links": [
+    "EXPORT-DB"
    ]
   },
   {
@@ -51,13 +58,19 @@
    "id": "CH-4",
    "component": "CMP-API",
    "change": "kept",
-   "keeps_working_check": "The API test set passes against version 17"
+   "keeps_working_check": "The API test set passes against version 17",
+   "links": [
+    "API-DB"
+   ]
   },
   {
    "id": "CH-5",
    "component": "CMP-RELEASE",
    "change": "kept",
-   "keeps_working_check": "The next normal release goes out as usual"
+   "keeps_working_check": "The next normal release goes out as usual",
+   "links": [
+    "RELEASE-API"
+   ]
   },
   {
    "id": "CH-6",

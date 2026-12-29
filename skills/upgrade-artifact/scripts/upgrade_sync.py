@@ -60,7 +60,7 @@ RISKS = ("low", "medium", "high")
 STALE_DAYS = 30
 
 TEXT_KEYS = {"title", "what", "why", "metric", "how", "summary", "caption", "role", "name", "finding", "reason", "to_find_out", "before", "after", "keeps_working_check",
-             "detail", "done_when", "goal", "pass_when", "differs_from_real", "data", "note", "fix", "decision", "do", "check", "trigger", "impact", "why_not", "option", "chosen", "flow", "question", "means"}
+             "detail", "done_when", "goal", "pass_when", "differs_from_real", "data", "note", "fix", "decision", "do", "check", "trigger", "impact", "why_not", "option", "chosen", "flow", "question", "means", "trigger", "relies_on", "if_it_fails"}
 NOT_TEXT = {"checked", "source", "value", "evidence", "id", "src", "command"}
 
 
@@ -108,6 +108,12 @@ class Project:
                 if isinstance(spec, dict) and isinstance(spec.get("id"), str):
                     out[f"{cid}.{spec['id']}"] = (comp, spec, index)
         return out
+
+    @property
+    def links(self):
+        """{link id: (component it starts from, link, index)}: every arrow between two parts."""
+        return {link["id"]: (comp, link, index) for comp in self.components.values()
+                for index, link in enumerate(comp.get("depends_on") or []) if isinstance(link, dict) and isinstance(link.get("id"), str)}
 
     @property
     def changes(self):
@@ -309,14 +315,35 @@ def check_day(c, parent, key, where):
 def check_spec(c, spec, where, as_of, later_tabs):
     c.enum(spec, "area", SPEC_AREAS, where)
     c.get(spec, "name", where)
+    if spec.get("status") == "unknown" and spec.get("value"):
+        c.error("unknown-with-value", f"{where}.value", "an unknown fact has no value. Remove it, or mark the fact 'assumed'.")
+    elif spec.get("status") != "unknown":
+        c.get(spec, "value", where)
+    check_proof(c, spec, where, as_of, later_tabs)
+
+
+def check_link(c, link, where, as_of, later_tabs, drawn):
+    """An arrow hides the details plans break on, so each one lists what goes through it, item by item, with proof."""
+    for key in ("flow", "trigger", "relies_on", "if_it_fails"):
+        c.get(link, key, where)
+    label = c.get(link, "label", where, required=False)
+    if label and drawn and not any(label.lower() in text.lower() for text in drawn):
+        c.warn("label-not-drawn", f"{where}.label", f"'{label}' is not in any diagram on this page. Use the words on the arrow.")
+    for index, item in enumerate(c.objects(link, "carries", where, required=link.get("status") != "unknown")):
+        for key in ("name", "detail"):
+            c.get(item, key, f"{where}.carries[{index}]")
+    if link.get("status") != "unknown" and link.get("carries") == []:
+        c.error("empty-link", f"{where}.carries", "list each thing that goes through, one by one: every page, message, file or command. If you cannot, mark it 'unknown'.")
+    check_proof(c, link, where, as_of, later_tabs)
+
+
+def check_proof(c, spec, where, as_of, later_tabs):
+    """The rules a fact and a link share: a status, where it was read, the pasted proof, and the gate for critical ones."""
     state = c.enum(spec, "status", SPEC_STATES, where)
     critical = c.get(spec, "critical", where, bool, required=False)
     if state == "unknown":
         c.get(spec, "to_find_out", where)
-        if spec.get("value"):
-            c.error("unknown-with-value", f"{where}.value", "an unknown fact has no value. Remove it, or mark the fact 'assumed'.")
     else:
-        c.get(spec, "value", where)
         source = c.get(spec, "source", where, dict) or {}
         kind = c.enum(source, "type", SOURCES, f"{where}.source") if source else None
         ref = c.get(source, "ref", f"{where}.source") if source else None
@@ -355,7 +382,7 @@ def check_current(c, p):
     if not comps:
         c.error("missing-field", "current.components", "list every part that takes part in the goal, including tools, processes and people.")
     known = {comp["id"] for comp in comps}
-    linked = set()
+    linked, link_ids, drawn = set(), set(), p.diagram_text(data)
     for comp in comps:
         where = f"current.{comp['id']}"
         c.get(comp, "name", where)
@@ -375,9 +402,12 @@ def check_current(c, p):
         for area in REQUIRED_AREAS.get(kind, ()):
             if area not in covered and area not in waived:
                 c.error("area-missing", f"{where}.{area}", "nobody looked here yet. Add a fact, add an 'unknown' with to_find_out, or mark it not_applicable with a reason.")
-        for index, link in enumerate(c.objects(comp, "depends_on", where)):
+        for index, link in enumerate(c.objects(comp, "depends_on", where, ident="id")):
             target = c.get(link, "to", f"{where}.depends_on[{index}]")
-            c.get(link, "flow", f"{where}.depends_on[{index}]")
+            check_link(c, link, f"{where}.{link['id']}", as_of, later, drawn)
+            if link["id"] in link_ids:
+                c.error("duplicate-id", f"{where}.{link['id']}", "another part already has a link with this id.")
+            link_ids.add(link["id"])
             if target and target not in known:
                 c.error("bad-ref", f"{where}.depends_on[{index}].to", f"'{target}' is not a listed component.")
             elif target:
@@ -409,7 +439,7 @@ def check_gap(c, p):
     data, goals, comps, specs = p.data["gap"], p.goals, p.components, p.specs
     c.get(data, "summary", "gap")
     changes = c.objects(data, "changes", "gap", ident="id")
-    touched, served = set(), set()
+    touched, served, moved = set(), set(), set()
     for change in changes:
         where = f"gap.{change['id']}"
         kind = c.enum(change, "change", CHANGES, where)
@@ -417,6 +447,7 @@ def check_gap(c, p):
         if comp and kind != "added" and comp not in comps:
             c.error("bad-ref", f"{where}.component", f"'{comp}' is not on the current page. Only an 'added' change may name something new.")
         touched.add(comp)
+        moved |= set(c.refs(change, "links", p.links, where, required=False))
         if kind == "added" and comp not in comps:
             c.get(change, "name", where)  # it has no entry on the current page to take a name from
         spec = c.get(change, "spec", where, required=False)
@@ -438,6 +469,9 @@ def check_gap(c, p):
     for cid in comps:
         if cid not in touched:
             c.error("component-unaddressed", f"gap.{cid}", "say what happens to it. If nothing changes, add it as 'kept' with how you will check it still works.")
+    for lid, (_, link, _) in p.links.items():
+        if lid not in moved:
+            c.error("link-unaddressed", f"gap.{lid}", f"say what happens to this connection ({link.get('flow')}). Name it in links[] of a change, or of a 'kept' entry whose check covers it.")
     for gid in goals:
         if gid not in served:
             c.error("goal-unaddressed", f"gap.{gid}", "no change moves this measure. Add one, or drop the measure from the goal.")
@@ -715,6 +749,7 @@ class UpgradeSite(kit.TabbedSite):
         out = self.hero("current", f'<p class="kit-lead">{self.tx("current", "summary")}</p><p class="muted">{self.ui("up_as_of")} {esc(data["as_of"])}</p>')
         out += self.section("up_unverified", self.unverified(all_specs), "up_unverified_note", "unverified")
         out += self.section("up_architecture", self.figures(data.get("diagrams"), "current", "diagrams") or self.empty("up_no_diagram"))
+        out += self.section("up_link_details", "".join(self.link(*item) for item in self.p.links.values()), "up_link_details_note")
         out += self.section("up_coverage", self.coverage(comps), "up_coverage_note")
         sweep = {item["area"]: (i, item) for i, item in enumerate(data["surroundings"])}
         rows = [[self.ui(f"up_sweep_{area}"), self.tx("current", f"surroundings.{sweep[area][0]}.finding"), ", ".join(self.comp_name(x) for x in sweep[area][1].get("components") or []) or "&ndash;"]
@@ -723,17 +758,31 @@ class UpgradeSite(kit.TabbedSite):
         return out + self.section("up_parts", "".join(self.component(comp) for comp in comps.values()))
 
     def unverified(self, all_specs):
-        open_specs = [(comp, spec, i) for comp, spec, i in all_specs if spec["status"] != "verified"]
+        facts = [(comp, spec, f"specs.{i}") for comp, spec, i in all_specs] + [(comp, link, f"depends_on.{i}") for comp, link, i in self.p.links.values()]
+        open_specs = [(comp, spec, at) for comp, spec, at in facts if spec["status"] != "verified"]
         if not open_specs:
             return f'<p>{self.ui("up_all_verified")}</p>'
         open_specs.sort(key=lambda x: (not x[1].get("critical"), x[1]["status"] != "unknown"))
         rows = []
-        for comp, spec, index in open_specs:
+        for comp, spec, at in open_specs:
             key = f"current.{comp['id']}"
-            accepted = f'<br><span class="muted">{self.ui("up_accepted_by")} {esc(spec["accepted"]["by"])}, {esc(spec["accepted"]["at"])}: {self.tx(key, f"specs.{index}.accepted.reason")}</span>' if spec.get("accepted") else ""
-            rows.append([f'{self.comp_name(comp["id"])}: {self.tx(key, f"specs.{index}.name")}' + (f' {self.mark("critical")}' if spec.get("critical") else ""),
-                         self.mark(spec_state(spec)) + (f' <code>{esc(spec["value"])}</code>' if spec.get("value") else ""), self.tx(key, f"specs.{index}.to_find_out") + accepted])
+            what = f'{self.comp_name(comp["id"])}: {self.tx(key, f"{at}.name")}' if "name" in spec else f'<a class="ref" href="#l-{esc(spec["id"], quote=True)}">{self.link_name(comp, spec)}</a>'
+            accepted = f'<br><span class="muted">{self.ui("up_accepted_by")} {esc(spec["accepted"]["by"])}, {esc(spec["accepted"]["at"])}: {self.tx(key, f"{at}.accepted.reason")}</span>' if spec.get("accepted") else ""
+            rows.append([what + (f' {self.mark("critical")}' if spec.get("critical") else ""),
+                         self.mark(spec_state(spec)) + (f' <code>{esc(spec["value"])}</code>' if spec.get("value") else ""), self.tx(key, f"{at}.to_find_out") + accepted])
         return self.table("Facts not verified", [self.ui(k) for k in ("up_fact", "up_status", "up_to_find_out")], rows)
+
+    def link_name(self, comp, link):
+        return f'{self.tx("current." + comp["id"], "name")} &rarr; {self.tx("current." + link["to"], "name")}'
+
+    def link(self, comp, link, index):
+        key, at, checked, source = f"current.{comp['id']}", f"depends_on.{index}", link.get("checked") or {}, link.get("source") or {}
+        carries = "".join(f'<li><strong>{self.tx(key, f"{at}.carries.{i}.name")}</strong>: {self.tx(key, f"{at}.carries.{i}.detail")}</li>' for i in range(len(link.get("carries") or [])))
+        origin = f'{self.ui("up_src_" + source["type"])}: <code>{esc(source["ref"])}</code>' if source else ""
+        proof = f'<details><summary>{self.ui("up_evidence")} &middot; {esc(checked["at"])}</summary><p>{origin}</p><pre>{esc(checked["evidence"])}</pre></details>' if checked else f"<p>{origin}</p>" if origin else ""
+        return self.part("up_link", id=esc(link["id"], quote=True), name=self.link_name(comp, link), label=f'<span class="pill">{esc(link["label"])}</span>' if link.get("label") else "",
+                         status=self.mark(spec_state(link)) + (f' {self.mark("critical")}' if link.get("critical") else ""), flow=self.tx(key, f"{at}.flow"), carries=carries or f"<li>{self.ui('kit_unknown')}</li>",
+                         trigger=self.tx(key, f"{at}.trigger"), relies=self.tx(key, f"{at}.relies_on"), fails=self.tx(key, f"{at}.if_it_fails"), proof=proof)
 
     def coverage(self, comps):
         """One line per part: the areas looked at, open ones first and marked, then the areas that do not apply."""
@@ -762,8 +811,8 @@ class UpgradeSite(kit.TabbedSite):
                          f'<code>{esc(spec["value"])}</code>' if spec.get("value") else "?", self.mark(spec_state(spec)), origin, proof])
         table = self.table(f"Facts: {comp['name']}", [self.ui(k) for k in ("up_fact", "up_value", "up_status", "up_source", "up_proof")], rows)
         waived = "".join(f'<li><strong>{self.ui("up_area_" + n["area"])}:</strong> {self.tx(key, f"not_applicable.{i}.reason")}</li>' for i, n in enumerate(comp.get("not_applicable") or []))
-        uses = "".join(f'<li>&rarr; {self.comp_name(d["to"])}: {self.tx(key, f"depends_on.{i}.flow")}</li>' for i, d in enumerate(comp.get("depends_on") or []))
-        used = "".join(f'<li>&larr; {self.comp_name(o["id"])}: {self.tx("current." + o["id"], f"depends_on.{i}.flow")}</li>'
+        uses = "".join(f'<li>&rarr; {self.comp_name(d["to"])}: <a class="ref" href="#l-{esc(d["id"], quote=True)}">{self.tx(key, f"depends_on.{i}.flow")}</a></li>' for i, d in enumerate(comp.get("depends_on") or []))
+        used = "".join(f'<li>&larr; {self.comp_name(o["id"])}: <a class="ref" href="#l-{esc(d["id"], quote=True)}">{self.tx("current." + o["id"], f"depends_on.{i}.flow")}</a></li>'
                        for o in self.p.components.values() for i, d in enumerate(o.get("depends_on") or []) if d["to"] == comp["id"])
         issues = "".join(f'<li>{self.tx(key, f"issues.{i}.what")}</li>' for i in range(len(comp.get("issues") or [])))
         return self.part("up_component", id=esc(comp["id"], quote=True), name=self.tx(key, "name"), kind=self.ui(f"up_kind_{comp['kind']}"), role=self.tx(key, "role"), table=table,
@@ -779,18 +828,23 @@ class UpgradeSite(kit.TabbedSite):
             return f'<code>{esc(spec["value"])}</code>' if spec.get("value") else self.mark("unknown")
         return self.tx(f"gap.{change['id']}", "before") or "&ndash;"
 
+    def moved_links(self, change):
+        """The arrows this change is responsible for, each linking to its details on the current page."""
+        found = [(lid, *self.p.links[lid]) for lid in change.get("links") or []]
+        return "".join(f'<br><a class="ref up-moved" href="#l-{esc(lid, quote=True)}">{self.link_name(comp, link)}</a>' for lid, comp, link, _ in found)
+
     def tab_gap(self):
         data, changes = self.p.data["gap"], self.p.changes
         out = self.hero("gap", f'<p class="kit-lead">{self.tx("gap", "summary")}</p>')
         pair = {k: self.figure(data[f"diagram_{k}"], "gap", f"diagram_{k}.caption") for k in ("before", "after") if data.get(f"diagram_{k}")}
         if len(pair) == 2:
             out += self.section("up_picture", self.part("pair", attrs="", before=pair["before"], after=pair["after"], compare=self.part("compare_button")))
-        rows = [[f'<span id="x-{esc(cid, quote=True)}" class="kit-anchor"><code>{esc(cid)}</code> {self.tx(f"gap.{cid}", "name") or self.comp_name(x["component"])}</span>', self.badge(x["change"]), self.before(x),
+        rows = [[f'<span id="x-{esc(cid, quote=True)}" class="kit-anchor"><code>{esc(cid)}</code> {self.tx(f"gap.{cid}", "name") or self.comp_name(x["component"])}</span>{self.moved_links(x)}', self.badge(x["change"]), self.before(x),
                  self.tx(f"gap.{cid}", "after") or "&ndash;", self.tx(f"gap.{cid}", "why"), self.ui(f"up_risk_{x['risk']}"), self.goal_refs(x)]
                 for cid, x in changes.items() if x["change"] != "kept"]
         heads = [self.ui(k) for k in ("up_part", "up_change", "up_before", "up_after", "up_why", "up_risk", "up_goal")]
         out += self.section("up_changes", self.table("Changes", heads, rows) if rows else self.empty())
-        kept = [[f'<code>{esc(cid)}</code> {self.comp_name(x["component"])}', self.tx(f"gap.{cid}", "keeps_working_check")] for cid, x in changes.items() if x["change"] == "kept"]
+        kept = [[f'<code>{esc(cid)}</code> {self.comp_name(x["component"])}{self.moved_links(x)}', self.tx(f"gap.{cid}", "keeps_working_check")] for cid, x in changes.items() if x["change"] == "kept"]
         out += self.section("up_kept", self.table("Kept as is", [self.ui("up_part"), self.ui("up_keeps_check")], kept) if kept else self.empty(), "up_kept_note")
         goals = [[self.goal_name_plain(g), self.measured(g, "now"), self.measured(g, "target"), " ".join(self.ref(cid, "x-") for cid, x in changes.items() if gid in (x.get("goals") or []))] for gid, g in self.p.goals.items()]
         return out + self.section("up_goal_cover", self.table("Goal coverage", [self.ui(k) for k in ("up_measure", "up_now", "up_target", "up_moved_by")], goals))

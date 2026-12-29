@@ -252,8 +252,37 @@
    ],
    "depends_on": [
     {
+     "id": "API-DB",
      "to": "CMP-DB",
-     "flow": "SQL reads and writes"
+     "flow": "SQL reads and writes",
+     "label": "SQL READ + WRITE",
+     "carries": [
+      {
+       "name": "GET /projects",
+       "detail": "Reads the project list and the latest status of each"
+      },
+      {
+       "name": "POST /status",
+       "detail": "Adds one row to status_history"
+      },
+      {
+       "name": "Connections",
+       "detail": "Between 2 and 20 kept open"
+      }
+     ],
+     "trigger": "On every request, about 40 a second at the busiest",
+     "relies_on": "DATABASE_URL from the secret store, and psycopg2 2.9.9 being able to log in",
+     "if_it_fails": "Both endpoints return errors. Whether the API reconnects by itself is still unknown (see its facts).",
+     "status": "verified",
+     "source": {
+      "type": "command",
+      "ref": "curl staging/openapi.json; read api/src/db.py"
+     },
+     "checked": {
+      "at": "2026-12-08",
+      "evidence": "/projects: get\n/status: post\nThreadedConnectionPool(2, 20, os.environ[\"DATABASE_URL\"])"
+     },
+     "critical": true
     }
    ]
   },
@@ -353,8 +382,29 @@
    ],
    "depends_on": [
     {
+     "id": "EXPORT-DB",
      "to": "CMP-DB",
-     "flow": "Full read of the history table"
+     "flow": "Full read of the history table",
+     "label": "WEEKLY READ",
+     "carries": [
+      {
+       "name": "status_history",
+       "detail": "The whole table, written to /tmp/export.sql"
+      }
+     ],
+     "trigger": "Sunday 02:00, for about 11 minutes",
+     "relies_on": "A pg_dump at least as new as the server",
+     "if_it_fails": "No file is written that week, and nobody is told",
+     "status": "verified",
+     "source": {
+      "type": "file",
+      "ref": "jobs/weekly_export.py:3"
+     },
+     "checked": {
+      "at": "2026-12-08",
+      "evidence": "subprocess.run([\"pg_dump\", \"--table=status_history\", \"--file=/tmp/export.sql\"], check=True)"
+     },
+     "critical": true
     }
    ],
    "issues": [
@@ -408,8 +458,29 @@
    ],
    "depends_on": [
     {
+     "id": "RELEASE-API",
      "to": "CMP-API",
-     "flow": "Deploys and restarts it"
+     "flow": "Deploys and restarts it",
+     "label": "DEPLOYS",
+     "carries": [
+      {
+       "name": "New API version",
+       "detail": "The code and the packages in api/requirements.txt"
+      },
+      {
+       "name": "Restart",
+       "detail": "Closes every database connection and opens new ones"
+      }
+     ],
+     "trigger": "When one of the two people with access releases",
+     "relies_on": "Membership of the prod-admin group",
+     "if_it_fails": "The version already running keeps serving",
+     "status": "assumed",
+     "source": {
+      "type": "person",
+      "ref": "Lead developer"
+     },
+     "to_find_out": "Watch one release on staging and note each step."
     }
    ]
   }

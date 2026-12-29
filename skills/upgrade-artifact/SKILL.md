@@ -33,8 +33,9 @@ Every later page builds on it, so the format forces the work and the page shows 
 3. **Go and look**: run the command, open the file, read the console. Paste the output as evidence. A document or a person can be out of date, so those facts stay `assumed` until checked against the real thing.
 4. **Mark as `critical`** each fact that would change the plan if it were wrong: versions, sizes, compatibility, backups, who depends on it.
 5. **Check the nine surroundings**, even when the answer is "looked, nothing applies" (say where you looked).
-6. **Try to prove yourself wrong** before showing it: compare config with the running system, look for callers nobody mentioned, and check one level past each edge of the diagram.
-7. Tell the user in chat which facts are assumed or unknown, critical ones first. Only the user can accept a critical unverified fact; record their words in `accepted`.
+6. **Open every arrow.** For each connection, list each thing that goes through it by name, when it happens, what it depends on and what happens when it fails (`depends_on` in `upgrade.md`). A plan breaks on the one message or path nobody wrote down.
+7. **Try to prove yourself wrong** before showing it: compare config with the running system, look for callers nobody mentioned, and check one level past each edge of the diagram.
+8. Tell the user in chat which facts are assumed or unknown, critical ones first. Only the user can accept a critical unverified fact; record their words in `accepted`.
 
 No totals such as "31 of 32 checked", on the page or in chat: they only count what someone thought to look at, and nobody acts on them. Name the open points instead.
 

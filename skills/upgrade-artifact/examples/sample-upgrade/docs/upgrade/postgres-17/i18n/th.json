@@ -48,7 +48,7 @@
   }
  },
  "current.CMP-API": {
-  "source_hash": "a9c023b6908b",
+  "source_hash": "1c3f17c3dbb2",
   "text": {
    "name": "Status API",
    "role": "Service เดียวที่เขียนข้อมูลลงฐานข้อมูล",
@@ -62,11 +62,20 @@
    "specs.5.name": "Endpoint ที่เปิดใช้",
    "not_applicable.0.reason": "ไม่ได้เก็บข้อมูลเอง",
    "not_applicable.1.reason": "ใช้เครื่องร่วมกับระบบอื่น และรอบนี้ไม่ได้เปลี่ยน",
-   "depends_on.0.flow": "อ่านและเขียนด้วย SQL"
+   "depends_on.0.flow": "อ่านและเขียนด้วย SQL",
+   "depends_on.0.carries.0.name": "GET /projects",
+   "depends_on.0.carries.0.detail": "อ่านรายการโปรเจกต์และสถานะล่าสุดของแต่ละตัว",
+   "depends_on.0.carries.1.name": "POST /status",
+   "depends_on.0.carries.1.detail": "เพิ่มหนึ่งแถวใน status_history",
+   "depends_on.0.carries.2.name": "การเชื่อมต่อ",
+   "depends_on.0.carries.2.detail": "เปิดค้างไว้ 2 ถึง 20 เส้น",
+   "depends_on.0.trigger": "ทุกคำขอ ช่วงพีคราว 40 ครั้งต่อวินาที",
+   "depends_on.0.relies_on": "DATABASE_URL จากที่เก็บความลับ และ psycopg2 2.9.9 ต้องล็อกอินได้",
+   "depends_on.0.if_it_fails": "ทั้งสอง endpoint จะ error ส่วน API จะต่อใหม่เองไหมยังไม่รู้ (ดูในข้อมูลของ API)"
   }
  },
  "current.CMP-EXPORT": {
-  "source_hash": "a52ab0f40319",
+  "source_hash": "fe7e1ca12625",
   "text": {
    "name": "งาน export รายสัปดาห์",
    "role": "คัดลอกประวัติสถานะออกเป็นไฟล์ทุกวันอาทิตย์",
@@ -80,18 +89,31 @@
    "not_applicable.1.reason": "ใช้ login เดียวกับ API",
    "not_applicable.2.reason": "ทำงานบนเครื่องของ API",
    "depends_on.0.flow": "อ่านตารางประวัติทั้งหมด",
+   "depends_on.0.carries.0.name": "status_history",
+   "depends_on.0.carries.0.detail": "ทั้งตาราง เขียนลง /tmp/export.sql",
+   "depends_on.0.trigger": "อาทิตย์ 02:00 ใช้เวลาราว 11 นาที",
+   "depends_on.0.relies_on": "pg_dump ต้องไม่เก่ากว่าเซิร์ฟเวอร์",
+   "depends_on.0.if_it_fails": "สัปดาห์นั้นจะไม่มีไฟล์ และไม่มีใครได้รับแจ้ง",
    "issues.0.what": "pg_dump รุ่นเก่าจะไม่ยอมอ่าน server รุ่นใหม่กว่า"
   }
  },
  "current.CMP-RELEASE": {
-  "source_hash": "40cddadc1ae4",
+  "source_hash": "7b5ddfcababa",
   "text": {
    "name": "ขั้นตอนปล่อยระบบ",
    "role": "วิธีที่การเปลี่ยนแปลงขึ้นระบบจริง",
    "specs.0.name": "ช่วงที่คนใช้น้อย",
    "specs.1.name": "ใครแก้ระบบจริงได้",
    "not_applicable.0.reason": "ไม่มีค่าใช้จ่ายเพิ่ม",
-   "depends_on.0.flow": "ปล่อยเวอร์ชันและรีสตาร์ต"
+   "depends_on.0.flow": "ปล่อยเวอร์ชันและรีสตาร์ต",
+   "depends_on.0.carries.0.name": "API เวอร์ชันใหม่",
+   "depends_on.0.carries.0.detail": "โค้ดและแพ็กเกจใน api/requirements.txt",
+   "depends_on.0.carries.1.name": "รีสตาร์ต",
+   "depends_on.0.carries.1.detail": "ปิดการเชื่อมต่อฐานข้อมูลทั้งหมดแล้วเปิดใหม่",
+   "depends_on.0.trigger": "เมื่อหนึ่งในสองคนที่มีสิทธิ์ปล่อยเวอร์ชัน",
+   "depends_on.0.relies_on": "ต้องอยู่ในกลุ่ม prod-admin",
+   "depends_on.0.if_it_fails": "เวอร์ชันที่รันอยู่ยังทำงานต่อ",
+   "depends_on.0.to_find_out": "ดูการปล่อยบน staging หนึ่งครั้งแล้วจดทุกขั้น"
   }
  },
  "current": {

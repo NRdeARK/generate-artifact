@@ -14,3 +14,11 @@
 .up-coverage th, .up-coverage td { min-width: 0; padding-block: 6px; }
 .up-coverage tbody th { min-width: 0; }
 .up-skipped { color: var(--fg-muted); }
+.up-link { display: flex; flex-direction: column; gap: 10px; padding: 16px 20px; font-size: 13px; scroll-margin-top: calc(var(--header-h, 0px) + 12px); }
+.up-link + .up-link { margin-top: 4px; }
+.up-link header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.up-link h3 { font-size: 17px; font-weight: 600; }
+.up-link-body { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 12px 32px; }
+.up-link .up-facts { grid-template-columns: 1fr; align-content: start; }
+.up-link ul { margin: 4px 0 0; padding-left: 18px; }
+.up-moved { font-size: 12px; font-weight: 400; }

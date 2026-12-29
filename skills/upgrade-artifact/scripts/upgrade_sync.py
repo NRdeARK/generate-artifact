@@ -712,14 +712,7 @@ class UpgradeSite(kit.TabbedSite):
     def tab_current(self):
         data, comps = self.p.data["current"], self.p.components
         all_specs = [(comp, spec, index) for comp, spec, index in self.p.specs.values()]
-        count = {s: sum(1 for _, spec, _ in all_specs if spec["status"] == s) for s in SPEC_STATES}
-        critical = [spec for _, spec, _ in all_specs if spec.get("critical")]
-        sure = sum(1 for spec in critical if spec["status"] == "verified")
         out = self.hero("current", f'<p class="kit-lead">{self.tx("current", "summary")}</p><p class="muted">{self.ui("up_as_of")} {esc(data["as_of"])}</p>')
-        out += self.stats([(f"{sure}/{len(critical)}", self.ui("up_critical_verified"), "good" if sure == len(critical) else "bad"),
-                           (f'{count["verified"]}/{len(all_specs)}', self.ui("up_facts_verified")),
-                           (count["assumed"], self.ui("up_facts_assumed"), "warn" if count["assumed"] else ""),
-                           (count["unknown"], self.ui("up_facts_unknown"), "bad" if count["unknown"] else "")])
         out += self.section("up_architecture", self.figures(data.get("diagrams"), "current", "diagrams") or self.empty("up_no_diagram"))
         out += self.section("up_unverified", self.unverified(all_specs), "up_unverified_note", "unverified")
         out += self.section("up_coverage", self.coverage(comps), "up_coverage_note")

@@ -493,5 +493,6 @@
   "up_re_changed": "Changed since rehearsal",
   "up_has_guess": "includes guesses",
   "up_incomplete": "Did not finish",
-  "tm_timed": "timed"
+  "tm_timed": "timed",
+  "tm_long": "includes one unbroken stretch that may be an idle session"
 }

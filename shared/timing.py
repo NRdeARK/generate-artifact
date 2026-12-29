@@ -141,6 +141,8 @@ def section_line(renderer, totals, section):
         body = f'{renderer.ui("tm_work")} <strong>{duration(entry["work"])}</strong> &middot; {renderer.ui("tm_wait")} <strong>{duration(entry["wait"])}</strong>'
         if entry["open"]:
             body += f' &middot; {renderer.ui("tm_open_" + entry["open"])}'
+        if entry["longest"] > LONG_WORK_SECONDS:
+            body += f' &middot; {renderer.ui("tm_long")} ({duration(entry["longest"])})'
     return f'<p class="time-line" data-time-section="{section}"><span class="lbl">{renderer.ui("tm_title")}</span> {body}</p>'
 
 

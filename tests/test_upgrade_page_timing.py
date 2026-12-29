@@ -46,6 +46,15 @@ class TimingTests(TmpCase):
         entry = timing.summarize(timing.load(self.tmp))["a"]
         self.assertEqual((entry["work"], entry["wait"], entry["open"]), (15 * 60, 60 * 60, None))
 
+    def test_long_unbroken_stretch_is_flagged_on_the_page(self):
+        self.rec("start", "a", 0)
+        self.rec("stop", "a", 300)
+        self.rec("start", "b", 301)
+        self.rec("stop", "b", 310)
+        totals, renderer = timing.summarize(timing.load(self.tmp)), core.Renderer()
+        self.assertIn("idle session", timing.section_line(renderer, totals, "a"))
+        self.assertNotIn("idle session", timing.section_line(renderer, totals, "b"))
+
     def test_start_closes_the_other_section(self):
         self.rec("start", "a", 0)
         self.rec("start", "b", 5)

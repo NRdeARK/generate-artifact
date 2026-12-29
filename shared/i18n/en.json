@@ -341,7 +341,7 @@
   "up_connection": "Connection",
   "up_flow": "What it does",
   "up_more": "More",
-  "up_carries": "What goes through",
+  "up_carries": "Sends",
   "up_link_when": "When",
   "up_relies_on": "Depends on",
   "up_if_it_fails": "If it fails",

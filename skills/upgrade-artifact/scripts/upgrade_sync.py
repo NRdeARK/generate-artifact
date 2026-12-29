@@ -325,6 +325,7 @@ def check_spec(c, spec, where, as_of, later_tabs):
 def check_link(c, link, where, as_of, later_tabs, drawn):
     """A critical arrow, where a mistake breaks the plan, is opened in full. Any other needs one sentence; the rest is optional."""
     full = link.get("critical") is True
+    c.enum(link, "moves", ("out", "in"), where, required=False)
     c.get(link, "flow", where)
     for key in ("trigger", "relies_on", "if_it_fails"):
         c.get(link, key, where, required=full)
@@ -775,7 +776,9 @@ class UpgradeSite(kit.TabbedSite):
         return self.table("Facts not verified", [self.ui(k) for k in ("up_fact", "up_status", "up_to_find_out")], rows)
 
     def link_name(self, comp, link):
-        return f'{self.tx("current." + comp["id"], "name")} &rarr; {self.tx("current." + link["to"], "name")}'
+        """Reads in the direction things move, like the arrow in the diagram."""
+        ends = [self.tx("current." + comp["id"], "name"), self.tx("current." + link["to"], "name")]
+        return " &rarr; ".join(reversed(ends) if link.get("moves") == "in" else ends)
 
     def link_details(self):
         """Critical arrows as full cards, the others as one line each."""
@@ -784,24 +787,30 @@ class UpgradeSite(kit.TabbedSite):
         rows = [self.link_row(*item) for item in links if not item[1].get("critical")]
         if not rows:
             return full
-        table = self.table("Simple connections", [self.ui(k) for k in ("up_connection", "up_flow", "up_status")], rows)
+        table = self.table("Simple connections", [self.ui(k) for k in ("up_flow", "up_connection")], rows)
         return full + (f'<h3 class="up-simple">{self.ui("up_simple_links")}</h3>' if full else "") + table
 
     def link_row(self, comp, link, index):
         key, at = f"current.{comp['id']}", f"depends_on.{index}"
-        more = [f'<li><strong>{self.tx(key, f"{at}.carries.{i}.name")}</strong>: {self.tx(key, f"{at}.carries.{i}.detail")}</li>' for i in range(len(link.get("carries") or []))]
-        more += [f'<li><strong>{self.ui(label)}</strong>: {self.tx(key, f"{at}.{field}")}</li>' for field, label in (("trigger", "up_link_when"), ("relies_on", "up_relies_on"), ("if_it_fails", "up_if_it_fails")) if link.get(field)]
-        return [f'<span id="l-{esc(link["id"], quote=True)}" class="kit-anchor">{self.link_name(comp, link)}</span>',
-                self.tx(key, f"{at}.flow") + (f'<details><summary>{self.ui("up_more")}</summary><ul>{"".join(more)}</ul></details>' if more else ""), self.mark(spec_state(link))]
+        rows = self.link_facts(comp, link, index)
+        doubt = "" if link["status"] == "verified" else f" {self.mark(spec_state(link))}"
+        return [f'<span id="l-{esc(link["id"], quote=True)}" class="kit-anchor">{self.tx(key, f"{at}.flow")}{doubt}</span>' + (f'<details><summary>{self.ui("up_more")}</summary><dl class="up-rows">{rows}</dl></details>' if rows else ""),
+                self.link_name(comp, link)]
+
+    def link_facts(self, comp, link, index):
+        """One label and one answer per row, always in the same order, so every connection reads the same way."""
+        key, at = f"current.{comp['id']}", f"depends_on.{index}"
+        carries = "".join(f'<li><strong>{self.tx(key, f"{at}.carries.{i}.name")}</strong> <span class="muted">{self.tx(key, f"{at}.carries.{i}.detail")}</span></li>' for i in range(len(link.get("carries") or [])))
+        rows = [("up_carries", f"<ul>{carries}</ul>" if carries else "", "")]
+        rows += [(label, self.tx(key, f"{at}.{field}") if link.get(field) else "", cls) for field, label, cls in (("trigger", "up_link_when", ""), ("relies_on", "up_relies_on", ""), ("if_it_fails", "up_if_it_fails", ' class="up-risk"'))]
+        return "".join(f"<div{cls}><dt>{self.ui(label)}</dt><dd>{text}</dd></div>" for label, text, cls in rows if text)
 
     def link(self, comp, link, index):
         key, at, checked, source = f"current.{comp['id']}", f"depends_on.{index}", link.get("checked") or {}, link.get("source") or {}
-        carries = "".join(f'<li><strong>{self.tx(key, f"{at}.carries.{i}.name")}</strong>: {self.tx(key, f"{at}.carries.{i}.detail")}</li>' for i in range(len(link.get("carries") or [])))
-        origin = f'{self.ui("up_src_" + source["type"])}: <code>{esc(source["ref"])}</code>' if source else ""
-        proof = f'<details><summary>{self.ui("up_evidence")} &middot; {esc(checked["at"])}</summary><p>{origin}</p><pre>{esc(checked["evidence"])}</pre></details>' if checked else f"<p>{origin}</p>" if origin else ""
-        return self.part("up_link", id=esc(link["id"], quote=True), name=self.link_name(comp, link), label=f'<span class="pill">{esc(link["label"])}</span>' if link.get("label") else "",
-                         status=self.mark(spec_state(link)) + (f' {self.mark("critical")}' if link.get("critical") else ""), flow=self.tx(key, f"{at}.flow"), carries=carries or f"<li>{self.ui('kit_unknown')}</li>",
-                         trigger=self.tx(key, f"{at}.trigger"), relies=self.tx(key, f"{at}.relies_on"), fails=self.tx(key, f"{at}.if_it_fails"), proof=proof)
+        origin = f'<p>{self.ui("up_src_" + source["type"])}: <code>{esc(source["ref"])}</code></p>' if source else ""
+        proof = f'<details><summary>{self.ui("up_evidence")} &middot; {esc(checked["at"])}</summary>{origin}<pre>{esc(checked["evidence"])}</pre></details>' if checked else origin
+        return self.part("up_link", id=esc(link["id"], quote=True), flow=self.tx(key, f"{at}.flow"), name=self.link_name(comp, link), label=f'<span class="pill">{esc(link["label"])}</span>' if link.get("label") else "",
+                         status="" if link["status"] == "verified" else self.mark(spec_state(link)), rows=self.link_facts(comp, link, index), proof=proof)
 
     def coverage(self, comps):
         """One line per part: the areas looked at, open ones first and marked, then the areas that do not apply."""

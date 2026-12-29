@@ -22,3 +22,4 @@
 .up-link .up-facts { grid-template-columns: 1fr; align-content: start; }
 .up-link ul { margin: 4px 0 0; padding-left: 18px; }
 .up-moved { font-size: 12px; font-weight: 400; }
+.up-simple { margin: 20px 0 8px; font-size: 17px; font-weight: 600; }

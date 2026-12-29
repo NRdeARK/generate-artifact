@@ -169,6 +169,13 @@ class UpgradeTests(TmpCase):
         self.link(lambda l: (l.update(status="unknown", to_find_out="Read the code."), l.pop("source"), l.pop("carries")))
         self.assertIn(("critical-unverified", "current.CMP-API.API-DB"), self.found("error"))
 
+    def test_a_simple_link_needs_only_one_sentence_and_shows_as_a_row(self):
+        self.link(lambda l: [l.pop(k) for k in ("carries", "trigger", "relies_on", "if_it_fails")], component=3)
+        self.assertFalse(any("RELEASE-API" in where for _, where in self.found("error")))
+        html = self.html()
+        self.assertIn('<article class="card up-link" id="l-API-DB"', html)
+        self.assertNotIn('<article class="card up-link" id="l-RELEASE-API"', html)
+
     def test_every_link_must_be_addressed_by_a_change(self):
         self.edit("gap.json", lambda d: [x.pop("links", None) for x in d["changes"] if x["id"] == "CH-5"])
         self.assertIn(("link-unaddressed", "gap.RELEASE-API"), self.found("error"))

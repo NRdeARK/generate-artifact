@@ -323,16 +323,18 @@ def check_spec(c, spec, where, as_of, later_tabs):
 
 
 def check_link(c, link, where, as_of, later_tabs, drawn):
-    """An arrow hides the details plans break on, so each one lists what goes through it, item by item, with proof."""
-    for key in ("flow", "trigger", "relies_on", "if_it_fails"):
-        c.get(link, key, where)
+    """A critical arrow, where a mistake breaks the plan, is opened in full. Any other needs one sentence; the rest is optional."""
+    full = link.get("critical") is True
+    c.get(link, "flow", where)
+    for key in ("trigger", "relies_on", "if_it_fails"):
+        c.get(link, key, where, required=full)
     label = c.get(link, "label", where, required=False)
     if label and drawn and not any(label.lower() in text.lower() for text in drawn):
         c.warn("label-not-drawn", f"{where}.label", f"'{label}' is not in any diagram on this page. Use the words on the arrow.")
-    for index, item in enumerate(c.objects(link, "carries", where, required=link.get("status") != "unknown")):
+    for index, item in enumerate(c.objects(link, "carries", where, required=full and link.get("status") != "unknown")):
         for key in ("name", "detail"):
             c.get(item, key, f"{where}.carries[{index}]")
-    if link.get("status") != "unknown" and link.get("carries") == []:
+    if full and link.get("status") != "unknown" and link.get("carries") == []:
         c.error("empty-link", f"{where}.carries", "list each thing that goes through, one by one: every page, message, file or command. If you cannot, mark it 'unknown'.")
     check_proof(c, link, where, as_of, later_tabs)
 
@@ -749,7 +751,7 @@ class UpgradeSite(kit.TabbedSite):
         out = self.hero("current", f'<p class="kit-lead">{self.tx("current", "summary")}</p><p class="muted">{self.ui("up_as_of")} {esc(data["as_of"])}</p>')
         out += self.section("up_unverified", self.unverified(all_specs), "up_unverified_note", "unverified")
         out += self.section("up_architecture", self.figures(data.get("diagrams"), "current", "diagrams") or self.empty("up_no_diagram"))
-        out += self.section("up_link_details", "".join(self.link(*item) for item in self.p.links.values()), "up_link_details_note")
+        out += self.section("up_link_details", self.link_details(), "up_link_details_note")
         out += self.section("up_coverage", self.coverage(comps), "up_coverage_note")
         sweep = {item["area"]: (i, item) for i, item in enumerate(data["surroundings"])}
         rows = [[self.ui(f"up_sweep_{area}"), self.tx("current", f"surroundings.{sweep[area][0]}.finding"), ", ".join(self.comp_name(x) for x in sweep[area][1].get("components") or []) or "&ndash;"]
@@ -774,6 +776,23 @@ class UpgradeSite(kit.TabbedSite):
 
     def link_name(self, comp, link):
         return f'{self.tx("current." + comp["id"], "name")} &rarr; {self.tx("current." + link["to"], "name")}'
+
+    def link_details(self):
+        """Critical arrows as full cards, the others as one line each."""
+        links = list(self.p.links.values())
+        full = "".join(self.link(*item) for item in links if item[1].get("critical"))
+        rows = [self.link_row(*item) for item in links if not item[1].get("critical")]
+        if not rows:
+            return full
+        table = self.table("Simple connections", [self.ui(k) for k in ("up_connection", "up_flow", "up_status")], rows)
+        return full + (f'<h3 class="up-simple">{self.ui("up_simple_links")}</h3>' if full else "") + table
+
+    def link_row(self, comp, link, index):
+        key, at = f"current.{comp['id']}", f"depends_on.{index}"
+        more = [f'<li><strong>{self.tx(key, f"{at}.carries.{i}.name")}</strong>: {self.tx(key, f"{at}.carries.{i}.detail")}</li>' for i in range(len(link.get("carries") or []))]
+        more += [f'<li><strong>{self.ui(label)}</strong>: {self.tx(key, f"{at}.{field}")}</li>' for field, label in (("trigger", "up_link_when"), ("relies_on", "up_relies_on"), ("if_it_fails", "up_if_it_fails")) if link.get(field)]
+        return [f'<span id="l-{esc(link["id"], quote=True)}" class="kit-anchor">{self.link_name(comp, link)}</span>',
+                self.tx(key, f"{at}.flow") + (f'<details><summary>{self.ui("up_more")}</summary><ul>{"".join(more)}</ul></details>' if more else ""), self.mark(spec_state(link))]
 
     def link(self, comp, link, index):
         key, at, checked, source = f"current.{comp['id']}", f"depends_on.{index}", link.get("checked") or {}, link.get("source") or {}

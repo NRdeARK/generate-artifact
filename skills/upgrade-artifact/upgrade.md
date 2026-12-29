@@ -19,8 +19,8 @@ Every top-level file has `"schema": "upgrade/1"`; round files do not. Ids use le
 - `summary`, `as_of` (YYYY-MM-DD), `diagrams[]`
 - `components[]`: `id`, `name`, `role`, `kind`, `specs[]`, `depends_on[]` (the connections, below), `not_applicable[] {area, reason}`, `issues[] {what}`
   - `kind`: app, service, database, storage, queue, infrastructure, tool, external (all eight areas required); process, team (access, operations, cost required)
-- `depends_on[]`: one entry per arrow. `id` (unique on the page), `to`, `flow` (one sentence), `label` (the words on the arrow in the diagram), `trigger` (when it happens), `relies_on` (names, paths, versions or logins that must stay the same), `if_it_fails`, and `status`, `source`, `checked`, `critical`, `to_find_out`, `accepted` with the same rules as a fact
-  - `carries[] {name, detail}`: every single thing that goes through, by name. "Sends notifications" is not enough: list each notification, what it says and who gets it. The same for pages, files, commands, tables and events. Read the list from the code or the running system
+- `depends_on[]`: one entry per arrow. Always `id` (unique on the page), `to`, `flow` (one sentence) and `status` with its proof; `label` when the arrow has words in the diagram. Mark `critical` only when a mistake there would break the plan: that arrow is opened in full and also needs `carries`, `trigger` (when it happens), `relies_on` (names, paths, versions or logins that must stay the same), `if_it_fails`. For any other arrow leave those out, or add only the one that says something surprising. `status`, `source`, `checked`, `to_find_out`, `accepted` follow the same rules as a fact
+  - `carries[] {name, detail}`: on a critical arrow, every single thing that goes through, by name. "Sends notifications" is not enough: list each notification, what it says and who gets it. The same for pages, files, commands, tables and events. Read the list from the code or the running system
 - `specs[]`: `id`, `area`, `name`, `status`, `critical`, plus:
 
 | status | needs |

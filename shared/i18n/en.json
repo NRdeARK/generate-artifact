@@ -329,7 +329,7 @@
   "up_architecture": "Architecture today",
   "up_no_diagram": "No diagram yet.",
   "up_unverified": "What we do not know yet",
-  "up_unverified_note": "Every later page builds on this one, so open points come first, the critical ones on top.",
+  "up_unverified_note": "Settle these before relying on the later pages. Critical ones are on top.",
   "up_all_verified": "Everything we looked at has been checked. Something nobody thought to look at could still be missing.",
   "up_coverage": "Where we looked",
   "up_coverage_note": "A coloured label means that area is still uncertain. Why an area is not relevant is written under each part below.",

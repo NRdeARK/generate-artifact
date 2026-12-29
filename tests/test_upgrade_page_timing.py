@@ -169,6 +169,12 @@ class UpgradeTests(TmpCase):
         self.link(lambda l: (l.update(status="unknown", to_find_out="Read the code."), l.pop("source"), l.pop("carries")))
         self.assertIn(("critical-unverified", "current.CMP-API.API-DB"), self.found("error"))
 
+    def test_current_page_goes_from_the_picture_to_the_lookup_tables(self):
+        html = self.html()
+        titles = ["Architecture today", "What we do not know yet", "What goes through each connection", "Surroundings", "Where we looked"]
+        spots = [re.search(rf"<h2[^>]*>(?:(?!</h2>).)*{title}", html, re.S).start() for title in titles]
+        self.assertEqual(spots, sorted(spots))
+
     def test_a_simple_link_needs_only_one_sentence_and_shows_as_a_row(self):
         self.link(lambda l: [l.pop(k) for k in ("carries", "trigger", "relies_on", "if_it_fails")], component=3)
         self.assertFalse(any("RELEASE-API" in where for _, where in self.found("error")))

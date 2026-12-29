@@ -750,14 +750,15 @@ class UpgradeSite(kit.TabbedSite):
         data, comps = self.p.data["current"], self.p.components
         all_specs = [(comp, spec, index) for comp, spec, index in self.p.specs.values()]
         out = self.hero("current", f'<p class="kit-lead">{self.tx("current", "summary")}</p><p class="muted">{self.ui("up_as_of")} {esc(data["as_of"])}</p>')
-        out += self.section("up_unverified", self.unverified(all_specs), "up_unverified_note", "unverified")
         out += self.section("up_architecture", self.figures(data.get("diagrams"), "current", "diagrams") or self.empty("up_no_diagram"))
+        out += self.section("up_unverified", self.unverified(all_specs), "up_unverified_note", "unverified")
         out += self.section("up_link_details", self.link_details(), "up_link_details_note")
-        out += self.section("up_coverage", self.coverage(comps), "up_coverage_note")
         sweep = {item["area"]: (i, item) for i, item in enumerate(data["surroundings"])}
         rows = [[self.ui(f"up_sweep_{area}"), self.tx("current", f"surroundings.{sweep[area][0]}.finding"), ", ".join(self.comp_name(x) for x in sweep[area][1].get("components") or []) or "&ndash;"]
                 for area in SWEEP_AREAS if area in sweep]
         out += self.section("up_surroundings", self.table("Surroundings", [self.ui(k) for k in ("up_area", "up_found", "up_parts")], rows), "up_surroundings_note")
+        # the last two sections are for looking things up
+        out += self.section("up_coverage", self.coverage(comps), "up_coverage_note")
         return out + self.section("up_parts", "".join(self.component(comp) for comp in comps.values()))
 
     def unverified(self, all_specs):

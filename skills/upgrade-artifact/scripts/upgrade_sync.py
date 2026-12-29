@@ -635,13 +635,8 @@ class UpgradeSite(kit.TabbedSite):
     def goal_refs(self, item):
         return " ".join(self.ref(g, "g-") for g in item.get("goals") or [])
 
-    def changed_mark(self, tab):
-        """Approval is shown on the page, computed from the data, so an unapproved or edited page is never mistaken for an agreed one."""
-        state = self.p.approval(tab)
-        return self.mark(state, {"draft": "up_not_approved", "ok": "up_approved", "warn": "up_changed_after"}[state])
-
     def hero(self, tab, body_html=""):
-        return self.lead(f"up_tab_{tab}", self.ui(f"up_q_{tab}"), f'<p>{self.changed_mark(tab)}</p>{body_html}')
+        return self.lead(f"up_tab_{tab}", self.ui(f"up_q_{tab}"), body_html)
 
     # --- 1 goal
     def tab_goal(self):
@@ -650,7 +645,7 @@ class UpgradeSite(kit.TabbedSite):
                  esc(g["now"]) if g.get("now") else self.mark("unknown", "up_not_measured"), f'<strong>{esc(g["target"])}</strong>', self.tx(f"goal.{g['id']}", "how")]
                 for g in self.p.goals.values()]
         out = self.lead("up_tab_goal", self.tx("goal", "title"),
-                        f'<p>{self.changed_mark("goal")}</p><p class="kit-lead">{self.tx("goal", "what")}</p>')
+                        f'<p class="kit-lead">{self.tx("goal", "what")}</p>')
         out += self.section("up_why", f'<p class="kit-body">{self.tx("goal", "why")}</p>')
         out += self.section("up_success", self.table("Success measures", [self.ui(k) for k in ("up_measure", "up_now", "up_target", "up_how_measured")], rows), "up_success_note")
         scope = data.get("out_of_scope") or []
@@ -782,12 +777,10 @@ class UpgradeSite(kit.TabbedSite):
         failing = [s["id"] for s in during if s["id"] not in exempt and self.p.rehearsed(s["id"])[0] != "ok"]
         problems = [x for _, run in self.p.rounds for x in run.get("problems") or [] if x["status"] == "open"]
         gaps = rollback_gaps(self.p)
-        unapproved = [tab for tab in TABS if not self.p.has(tab) or self.p.approval(tab) != "ok"]
         return [(bool(during) and not failing, "up_ready_steps", ", ".join(failing) if during else self.ui("up_no_deploy_yet")),
                 *([(False, "up_ready_exempt", ", ".join(exempt))] if exempt else []),
                 (bool(self.p.rounds) and not problems, "up_ready_problems", str(len(problems)) if problems else ""),
-                (bool(self.p.rollback_steps) and not gaps, "up_ready_rollback", ", ".join(gaps)),
-                (not unapproved, "up_ready_approved", " &middot; ".join(self.ui(f"up_tab_{t}") for t in unapproved))]
+                (bool(self.p.rollback_steps) and not gaps, "up_ready_rollback", ", ".join(gaps))]
 
     def tab_rehearsal(self):
         runs = {run["id"]: run for _, run in self.p.rounds}

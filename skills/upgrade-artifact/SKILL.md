@@ -36,6 +36,8 @@ Every later page builds on it, so the format forces the work and the page shows 
 6. **Try to prove yourself wrong** before showing it: compare config with the running system, look for callers nobody mentioned, and check one level past each edge of the diagram.
 7. Tell the user in chat which facts are assumed or unknown, critical ones first. Only the user can accept a critical unverified fact; record their words in `accepted`.
 
+The page shows no approval status: a later tab being there already says the earlier ones are settled. Approval lives in `progress.json` and the chat.
+
 If an approved page changes later, show the user the change and get it approved again; later stages cannot be approved until then.
 
 Never mark a fact `verified` without having run the check yourself in this work. Never write evidence from memory. Replace secrets with `***`.
@@ -45,7 +47,7 @@ Never mark a fact `verified` without having run the check yourself in this work.
 - Use the deploy step ids, so before the first round write `deploy.json` with `"draft": true` and just the steps (`id`, `do`, `command`), including the rollback steps you will rehearse. Remove `draft` when you write the full plan in the deploy stage.
 - Right after each round run `upgrade_sync.py stamp <dir> NN.json`. It ties the results to the plan as it was run; if a step is edited later the page says so and it must be rehearsed again. Never stamp a round after changing the plan.
 - Record measured seconds only. Leave `seconds` out when it was not timed.
-- The page works out readiness itself: every step passed a `full` round as written now, every rollback step passed a `rollback` round, no open problems, every page approved. There is no field to declare it.
+- The page works out readiness itself: every step passed a `full` round as written now, every rollback step passed a `rollback` round, no open problems. There is no field to declare it.
 - Rehearse going back too (`kind: rollback`).
 - A rehearsal that touches a shared or paid environment needs the user's go-ahead first.
 

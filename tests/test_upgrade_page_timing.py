@@ -205,10 +205,12 @@ class UpgradeTests(TmpCase):
         (self.dir / "progress.json").unlink()
         self.assertIn(("not-approved", "current"), self.found("error"))
 
-    def test_edit_after_approval_is_flagged_on_the_page(self):
+    def test_edit_after_approval_warns_but_the_page_shows_no_approval_status(self):
         self.edit("current.json", lambda d: d.update(summary="Changed later."))
         self.assertIn("changed-after-approval", self.codes("warning"))
-        self.assertIn("Edited since approval", self.html())
+        html = self.html()
+        for label in ("Edited since approval", "Not approved yet", "Every page is approved", "แก้ไขหลังอนุมัติ", "ยังไม่อนุมัติ"):
+            self.assertNotIn(label, html)
 
     def test_everything_is_traced(self):
         self.edit("gap.json", lambda d: d["changes"].pop())
@@ -228,7 +230,7 @@ class UpgradeTests(TmpCase):
 
     def test_readiness_is_computed(self):
         site = up.UpgradeSite(up.Project(self.dir))
-        self.assertEqual([ok for ok, _, _ in site.readiness()], [True, True, False, False])
+        self.assertEqual([ok for ok, _, _ in site.readiness()], [True, True, False])
         self.assertIn("Not ready yet", self.html())
         self.add_round("03.json", "R3", "rollback", ["K1"])
         self.assertIn(("rollback-not-rehearsed", "deploy.rollback"), self.found("warning"))

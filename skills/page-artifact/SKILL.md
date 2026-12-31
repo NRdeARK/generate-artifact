@@ -14,7 +14,7 @@ Script: `scripts/page_sync.py` (`validate`, `render`, `i18n-diff`). The clock is
 2. Fill in `page.json`: `{"schema": "page/1", "kind": "report|plan|comparison|dashboard", "title", "subtitle", "tabs": [{"id", "label", "blocks": []}]}`. The subtitle is the answer in one sentence. Use one tab unless readers need different parts at different times.
 3. `i18n-diff`, then translate into `page.th.json` as `{key: {"source_hash", "text": {path: thai}}}`. Missing Thai is a warning, and the page shows English there.
 4. `validate`, fix errors, then `render` (writes `build/page.html`).
-5. `timing.py wait` when you hand it over, `timing.py stop` when the user is happy. If the page is for other people, `timing.py hide` leaves the times off it; never edit the built HTML by hand.
+5. `timing.py wait` when you hand it over, `timing.py stop` when the user is happy. The times stay on the page, also when it will be shared. Only when the user asks to leave them off, run `timing.py hide <page.json>` and render again; never edit the built HTML by hand.
 6. Publish with an adapter from `../solution-artifact/adapters/`: publish `build/page.html` as `index.html`, rendered with `--fonts google` for claude-ai. Reuse the same artifact when updating.
 
 ## Blocks

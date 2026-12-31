@@ -195,6 +195,22 @@ class UpgradeTests(TmpCase):
         self.edit("current.json", lambda d: d["components"][0].pop("issues"))
         self.assertRegex(self.html(), 'class="up-node unsure" data-show="c-CMP-DB"')
 
+    def test_work_page_has_a_side_index_and_one_block_per_task(self):
+        html = self.html()
+        for number, ident in enumerate(("T1", "T2", "T3", "T4"), 1):
+            self.assertIn(f'<a href="#t-{ident}"><strong>{number}</strong>', html)
+            self.assertIn(f'<article class="card up-step" id="t-{ident}">', html)
+        self.assertIn('href="#decisions"', html)
+        self.assertIn('id="decisions"', html)
+
+    def test_task_needs_actions_and_a_way_back_when_it_touches_real_things(self):
+        self.edit("work.json", lambda d: d["tasks"][0].pop("do"))
+        self.edit("work.json", lambda d: d["tasks"][1].pop("reach"))
+        self.edit("work.json", lambda d: d["tasks"][2].pop("go_back"))
+        where = {place for _, place in self.found("error")}
+        for place in ("work.T1.do", "work.T2.reach", "work.T3.go_back"):
+            self.assertIn(place, where)
+
     def test_map_problems_are_errors(self):
         def place(**cells):
             self.edit("current.json", lambda d: d["map"].update({k.replace("_", "-"): v for k, v in cells.items()}))

@@ -8,7 +8,20 @@
    "changes": [
     "CH-1"
    ],
-   "done_when": "Row counts match production"
+   "done_when": "Row counts match production",
+   "phase": "Prepare",
+   "reach": "separate",
+   "do": [
+    {
+     "what": "Create an empty test database of the same size."
+    },
+    {
+     "what": "Restore last night's backup into it."
+    },
+    {
+     "what": "Compare the row count of every table."
+    }
+   ]
   },
   {
    "id": "T2",
@@ -20,7 +33,20 @@
    "needs": [
     "T1"
    ],
-   "done_when": "The export finishes on the test database"
+   "done_when": "The export finishes on the test database",
+   "phase": "Prepare",
+   "reach": "separate",
+   "do": [
+    {
+     "what": "Install pg_dump 17 next to the old version."
+    },
+    {
+     "what": "Set the export to use two jobs."
+    },
+    {
+     "what": "Run it against the test database."
+    }
+   ]
   },
   {
    "id": "T3",
@@ -32,7 +58,18 @@
    "needs": [
     "T2"
    ],
-   "done_when": "A forced failure sends a message"
+   "done_when": "A forced failure sends a message",
+   "phase": "Prepare",
+   "reach": "real",
+   "do": [
+    {
+     "what": "Add a message when the export ends with an error."
+    },
+    {
+     "what": "Force one failure and read the message."
+    }
+   ],
+   "go_back": "Remove the message step from the job."
   },
   {
    "id": "T4",
@@ -46,7 +83,22 @@
     "T1",
     "T2"
    ],
-   "done_when": "All goals are measured again"
+   "done_when": "All goals are measured again",
+   "phase": "Upgrade",
+   "reach": "real",
+   "do": [
+    {
+     "what": "Rehearse until every step and the way back pass."
+    },
+    {
+     "what": "Agree on a quiet hour."
+    },
+    {
+     "what": "Follow the deploy plan from top to bottom."
+    }
+   ],
+   "go_back": "Follow the rollback steps in the deploy plan.",
+   "asks": "The app is offline while it runs."
   }
  ],
  "decisions": [

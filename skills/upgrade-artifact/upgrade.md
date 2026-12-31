@@ -49,7 +49,12 @@ At least one fact must be `critical`; a system part without one gives a warning.
 - Every component needs an entry, and every goal needs a change that moves it.
 
 ## work.json
-- `tasks[]`: `id`, `title`, `detail`, `changes[]`, `needs[]`, `done_when`. Every change that is not `kept` needs a task
+- `tasks[]`: one block per step, listed in the side index. Every change that is not `kept` needs a task
+  - `id`, `title`, `detail` (one sentence: why this step exists), `changes[]`, `needs[]`, `done_when`
+  - `do[] {what}`: the actions in order, enough for someone else to carry them out. Name the files, settings and versions
+  - `reach`: `separate` (nothing in use is touched) or `real`; `real` needs `go_back`, how to undo this step
+  - `asks`: only when the user must agree before it starts; say why
+  - `phase`: heading in the side index; give the same words to neighbouring tasks
 - `decisions[]`: `title`, `chosen`, `why`, `rejected[] {option, why_not}`
 
 ## rehearsals/

@@ -58,10 +58,11 @@ RESULTS = ("pass", "fail", "skipped")
 PHASES = ("before", "during", "after")
 AFTER_KINDS = ("test", "run", "setup", "check")
 RISKS = ("low", "medium", "high")
+REACH = ("separate", "real")
 STALE_DAYS = 30
 
 TEXT_KEYS = {"title", "what", "why", "metric", "how", "summary", "caption", "role", "name", "finding", "reason", "to_find_out", "before", "after", "keeps_working_check",
-             "detail", "done_when", "goal", "pass_when", "differs_from_real", "data", "note", "fix", "decision", "do", "check", "trigger", "impact", "why_not", "option", "chosen", "flow", "question", "means", "trigger", "relies_on", "if_it_fails", "short", "plain"}
+             "detail", "done_when", "goal", "pass_when", "differs_from_real", "data", "note", "fix", "decision", "do", "check", "trigger", "impact", "why_not", "option", "chosen", "flow", "question", "means", "trigger", "relies_on", "if_it_fails", "short", "plain", "asks", "go_back", "phase"}
 NOT_TEXT = {"checked", "source", "value", "evidence", "id", "src", "command"}
 
 
@@ -531,6 +532,11 @@ def check_work(c, p):
         where = f"work.{task['id']}"
         for key in ("title", "detail", "done_when"):
             c.get(task, key, where)
+        for index, item in enumerate(c.objects(task, "do", where)):
+            c.get(item, "what", f"{where}.do[{index}]")
+        c.enum(task, "reach", REACH, where)
+        if task.get("reach") == "real":
+            c.get(task, "go_back", where)
         covered |= set(c.refs(task, "changes", changes, where))
         c.refs(task, "needs", known, where, required=False)
     graph = {t["id"]: [n for n in t.get("needs") or [] if n in known] for t in tasks}
@@ -947,18 +953,33 @@ class UpgradeSite(kit.TabbedSite):
     # --- 4 work
     def tab_work(self):
         tasks = self.p.tasks
-        rows = []
-        for tid in order({k: [n for n in t.get("needs") or [] if n in tasks] for k, t in tasks.items()}):
+        ids = order({k: [n for n in t.get("needs") or [] if n in tasks] for k, t in tasks.items()})
+        number = {tid: n for n, tid in enumerate(ids, 1)}
+        side, blocks, phase = "", "", None
+        for tid in ids:
             task, key = tasks[tid], f"work.{tid}"
-            rows.append([f'<span id="t-{esc(tid, quote=True)}" class="kit-anchor"><code>{esc(tid)}</code> {self.tx(key, "title")}</span>', self.tx(key, "detail"), " ".join(self.ref(x, "x-") for x in task["changes"]),
-                         " ".join(self.ref(x, "t-") for x in task.get("needs") or []) or "&ndash;", self.tx(key, "done_when")])
-        out = self.hero("work") + self.section("up_tasks", self.table("Work", [self.ui(k) for k in ("up_task", "up_detail", "up_changes", "up_needs", "up_done_when")], rows), "up_tasks_note")
+            if task.get("phase") and task["phase"] != phase:
+                phase = task["phase"]
+                side += f'<span class="lbl up-phase">{self.tx(key, "phase")}</span>'
+            real = task["reach"] == "real"
+            side += self.part("up_task_link", id=esc(tid, quote=True), number=number[tid], title=self.tx(key, "title"), sub=self.ui("up_ask_first") if task.get("asks") else "")
+            rows = [("up_done_when", self.tx(key, "done_when"), ""), ("up_go_back", self.tx(key, "go_back") if task.get("go_back") else "", ' class="up-risk"' if real else ""),
+                    ("up_asks", self.tx(key, "asks") if task.get("asks") else "", ""),
+                    ("up_needs", ", ".join(f'<a class="ref" href="#t-{esc(x, quote=True)}">{number[x]}. {self.tx(f"work.{x}", "title")}</a>' for x in task.get("needs") or []), ""),
+                    ("up_changes", " ".join(self.ref(x, "x-") for x in task["changes"]), "")]
+            blocks += self.part("up_task", id=esc(tid, quote=True), number=number[tid], title=self.tx(key, "title"), detail=self.tx(key, "detail"),
+                                tags=f'<span class="pill up-{task["reach"]}">{self.ui("up_reach_" + task["reach"])}</span>' + (f' <span class="pill up-ask">{self.ui("up_ask_first")}</span>' if task.get("asks") else ""),
+                                do="".join(f'<li>{self.tx(key, f"do.{i}.what")}</li>' for i in range(len(task["do"]))),
+                                rows="".join(f"<div{cls}><dt>{self.ui(label)}</dt><dd>{text}</dd></div>" for label, text, cls in rows if text))
         cards = []
         for i, item in enumerate(self.p.data["work"].get("decisions") or []):
             base = f"decisions.{i}"
             rejected = "".join(f'<li><strong>{self.tx("work", f"{base}.rejected.{j}.option")}</strong>: {self.tx("work", f"{base}.rejected.{j}.why_not")}</li>' for j in range(len(item["rejected"])))
             cards.append(self.part("up_decision", title=self.tx("work", f"{base}.title"), chosen=self.tx("work", f"{base}.chosen"), why=self.tx("work", f"{base}.why"), rejected=rejected))
-        return out + (self.section("up_decisions", f'<div class="grid2">{"".join(cards)}</div>') if cards else "")
+        if cards:
+            side += f'<a class="up-side-last" href="#decisions">{self.ui("up_decisions")}</a>'
+            blocks += self.section("up_decisions", f'<div class="grid2">{"".join(cards)}</div>', ident="decisions")
+        return self.hero("work") + self.part("up_work", side=side, blocks=blocks)
 
     # --- 5 rehearsal
     def readiness(self):

@@ -326,3 +326,8 @@ table.flip td.gap { background: var(--changed-bg); color: var(--changed-fg); }
 .standalone-links { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 13px; }
 .standalone-main { max-width: 1100px; margin: 0 auto; padding: 16px; overflow-wrap: anywhere; }
 @media print { .standalone-links, .lang { display: none; } }
+
+/* time spent on a section, on every page */
+.time-line { margin: 0; padding-top: 12px; border-top: 1px solid var(--border); font-size: 12px; color: var(--fg-muted); }
+.time-line .lbl { margin-right: 6px; }
+.time-line strong { color: var(--fg); font-weight: 600; }

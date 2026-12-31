@@ -14,6 +14,7 @@ import html
 import json
 import logging
 import re
+import sys
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from pathlib import Path
@@ -26,7 +27,7 @@ I18N = SHARED_DIR / "i18n"
 DEFAULT_THEME = "anthropic"
 FONT_MODES = ("local", "google")
 REQUIRED_ASSETS = ("themes/anthropic.css", "templates/_standalone.html", "templates/_parts.html",
-                   "templates/base.css", "templates/base.js", "i18n/en.json", "i18n/th.json")
+                   "templates/_tabs.html", "templates/base.css", "templates/kit.css", "templates/base.js", "i18n/en.json", "i18n/th.json")
 
 log = logging.getLogger("artifact_core")
 esc = html.escape
@@ -41,6 +42,13 @@ def locate_shared(script_file):
     Resolves symlinks first, so a skill symlinked into ~/.codex/skills still finds the real plugin. None if absent."""
     shared = Path(script_file).resolve().parent.parent.parent / "solution-artifact" / "shared"
     return shared if (shared / "artifact_core.py").is_file() else None
+
+
+def use_utf8():
+    """Thai and arrows must print on a Windows console too."""
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8")
 
 
 def ensure():
@@ -63,6 +71,8 @@ def read_json(path, list_keys=()):
     except json.JSONDecodeError as exc:
         raise DataError(f"{path}: invalid JSON (line {exc.lineno}, col {exc.colno}: {exc.msg}). "
                         "Fix the file and re-run.") from exc
+    except UnicodeDecodeError as exc:
+        raise DataError(f"{path}: not UTF-8 text. Save it as UTF-8 and re-run.") from exc
     if not isinstance(data, dict):
         raise DataError(f"{path}: top level must be a JSON object, found {type(data).__name__}. Wrap the content in an object.")
     for key in list_keys:
@@ -150,7 +160,7 @@ def sanitize_svg(text):
             clean(child)
         for attr in list(element.attrib):
             local, value = attr.split("}")[-1].lower(), element.attrib[attr]
-            external = re.search(r"url\(\s*['\"]?(?!#)", value) or (local == "href" and not value.startswith("#"))
+            external = any(not inner.strip("'\" \t\r\n").startswith("#") for inner in re.findall(r"url\(([^)]*)\)?", value, re.I)) or (local == "href" and not value.startswith("#"))
             if local.startswith("on") or "javascript:" in value.lower() or external:
                 del element.attrib[attr]
                 problems.append(f"attribute {local} is not allowed")
@@ -162,7 +172,7 @@ def sanitize_svg(text):
 # --------------------------------------------------------------------------- themes
 
 FONT_BLOCK = re.compile(r"/\* fonts:(google|local) \*/.*?/\* /fonts:(?:google|local) \*/", re.DOTALL)
-CSS_REF = re.compile(r"""url\(\s*["']?([^"')\s]+)["']?\s*\)|@import\s+["']([^"']+)["']""")
+CSS_REF = re.compile(r"""url\(\s*["']?([^"')\s]+)["']?\s*\)|@import\s+["']([^"']+)["']""", re.I)
 REMOTE_FONT_HOSTS = ("fonts.googleapis.com", "fonts.gstatic.com")
 
 
@@ -235,7 +245,10 @@ def tx(entries, th, key, path, block=False, fmt=esc):
     en = entries.get(key, {}).get(path)
     if en is None:
         return ""
-    return bi(en, th.get(key, {}).get("text", {}).get(path), block=block, fmt=fmt)
+    entry = th.get(key)
+    text = entry.get("text") if isinstance(entry, dict) else None
+    thai = text.get(path) if isinstance(text, dict) else None
+    return bi(en, thai if th_usable(thai) else None, block=block, fmt=fmt)
 
 
 def md_lite(text):

@@ -218,8 +218,9 @@ def build_entries(project):
 # --------------------------------------------------------------------------- validation
 
 def parse_day(value):
+    """The day of 'YYYY-MM-DD', with or without a full time after it; None for anything else."""
     try:
-        return date.fromisoformat(str(value)[:10])
+        return datetime.fromisoformat(str(value).replace("Z", "+00:00")).date()
     except ValueError:
         return None
 
@@ -280,7 +281,7 @@ def repo_root(root):
 
 def check_file_ref(c, ref, where, evidence=None):
     """A `file` source must be path:line, that line must exist, and pasted evidence must really be there."""
-    match = re.fullmatch(r"(.+?):(\d+)(?:-\d+)?", ref)
+    match = re.fullmatch(r"(.+?):(\d+)(?:-(\d+))?", ref)
     if not match:
         c.error("bad-source", where, f"'{ref}' must be path:line, so the reader can open the exact place.")
         return
@@ -293,11 +294,12 @@ def check_file_ref(c, ref, where, evidence=None):
         c.error("source-missing", where, f"{match.group(1)} was not found under {base}.")
         return
     number, lines = int(match.group(2)), [squash(x) for x in target.read_text(encoding="utf-8", errors="replace").splitlines()]
-    if not 1 <= number <= len(lines):
-        c.error("source-missing", where, f"{match.group(1)} has no line {number}.")
+    last = int(match.group(3) or number)
+    if not 1 <= number <= last <= len(lines):
+        c.error("source-missing", where, f"{match.group(1)} has no line {number}{f'-{last}' if last != number else ''}; it has {len(lines)}.")
         return
     quoted = [squash(x) for x in (evidence or "").splitlines() if x.strip()]
-    near = lines[max(0, number - 4):number + 3 + len(quoted)]
+    near = lines[max(0, number - 4):last + 3 + len(quoted)]
     for line in quoted:
         if not any(line in x for x in near):
             c.error("evidence-mismatch", where, f"'{line[:60]}' is not in {match.group(1)} near line {number}. Paste the real lines.")
@@ -352,26 +354,22 @@ def check_proof(c, spec, where, as_of, later_tabs):
     """The rules a fact and a link share: a status, where it was read, the pasted proof, and the gate for critical ones."""
     state = c.enum(spec, "status", SPEC_STATES, where)
     critical = c.get(spec, "critical", where, bool, required=False)
-    if state == "unknown":
+    if state in ("assumed", "unknown"):
         c.get(spec, "to_find_out", where)
-    else:
-        source = c.get(spec, "source", where, dict) or {}
-        kind = c.enum(source, "type", SOURCES, f"{where}.source") if source else None
-        ref = c.get(source, "ref", f"{where}.source") if source else None
+    source = c.get(spec, "source", where, dict, required=state != "unknown")  # checked whenever present: the page shows it
+    checked = c.get(spec, "checked", where, dict, required=state == "verified")
+    if source is not None:
+        kind, ref = c.enum(source, "type", SOURCES, f"{where}.source"), c.get(source, "ref", f"{where}.source")
         if kind == "file" and ref:
-            proof = spec.get("checked") if state == "verified" else None
-            check_file_ref(c, ref, f"{where}.source.ref", proof.get("evidence") if isinstance(proof, dict) and isinstance(proof.get("evidence"), str) else None)
-        if state == "assumed":
-            c.get(spec, "to_find_out", where)
-        if state == "verified":
-            if kind and kind not in LIVE_SOURCES:
-                c.error("weak-source", f"{where}.source", f"a {kind} can be out of date. Check the running system, the code or the console, or mark this 'assumed'.")
-            checked = c.get(spec, "checked", where, dict) or {}
-            if checked:
-                day = check_day(c, checked, "at", f"{where}.checked")
-                c.get(checked, "evidence", f"{where}.checked")
-                if day and as_of and (as_of - day).days > STALE_DAYS:
-                    c.warn("stale-check", f"{where}.checked.at", f"checked {(as_of - day).days} days before the snapshot date. Check it again.")
+            evidence = checked.get("evidence") if state == "verified" and checked else None
+            check_file_ref(c, ref, f"{where}.source.ref", evidence if isinstance(evidence, str) else None)
+        if state == "verified" and kind and kind not in LIVE_SOURCES:
+            c.error("weak-source", f"{where}.source", f"a {kind} can be out of date. Check the running system, the code or the console, or mark this 'assumed'.")
+    if checked is not None:
+        day = check_day(c, checked, "at", f"{where}.checked")
+        c.get(checked, "evidence", f"{where}.checked")
+        if day and as_of and (as_of - day).days > STALE_DAYS:
+            c.warn("stale-check", f"{where}.checked.at", f"checked {(as_of - day).days} days before the snapshot date. Check it again.")
     accepted = c.get(spec, "accepted", where, dict, required=False)
     if accepted is not None:
         for key in ("by", "at", "reason"):
@@ -458,7 +456,7 @@ def check_map(c, p, data, comps):
         if cid not in known:
             c.error("bad-ref", where, "is not a listed component.")
         elif not (isinstance(cell, list) and len(cell) == 2 and all(type(n) is int and 0 <= n <= 9 for n in cell)):
-            c.error("bad-shape", where, "use [column, row], whole numbers from 0.")
+            c.error("bad-shape", where, "use [column, row], whole numbers from 0 to 9.")
         elif tuple(cell) in cells.values():
             c.error("map-overlap", where, f"another part is already at {cell}.")
         else:
@@ -466,7 +464,7 @@ def check_map(c, p, data, comps):
     for comp in comps:
         if comp["id"] not in spots:
             c.error("not-on-map", f"current.map.{comp['id']}", "give it a place as [column, row].")
-        if len(comp.get("short") or comp.get("name") or "") > 22:
+        if len(c.get(comp, "short", f"current.{comp['id']}", required=False) or comp.get("name") or "") > 22:
             c.error("too-long", f"current.{comp['id']}.short", "the box holds 22 characters. Add a shorter 'short'.")
     for lid, (_, link, _) in p.links.items():
         label = c.get(link, "short", f"current.{lid}")
@@ -535,6 +533,7 @@ def check_work(c, p):
             c.get(task, key, where)
         for index, item in enumerate(c.objects(task, "do", where)):
             c.get(item, "what", f"{where}.do[{index}]")
+        c.get(task, "asks", where, required=False)
         c.enum(task, "phase", WORK_PHASES, where)
         c.enum(task, "reach", REACH, where)
         if task.get("reach") == "real":
@@ -543,7 +542,7 @@ def check_work(c, p):
         c.refs(task, "needs", known, where, required=False)
     phase_of = {t["id"]: t.get("phase") for t in tasks}
     for phase in WORK_PHASES:
-        if tasks and phase not in phase_of.values():
+        if phase not in phase_of.values():
             c.error("phase-empty", f"work.{phase}", "every upgrade prepares, rehearses and goes live (before, during, after). Add at least one task here.")
     graph = {t["id"]: [n for n in t.get("needs") or [] if n in known] for t in tasks}
     for tid, needs in graph.items():
@@ -604,9 +603,13 @@ def check_rehearsal(c, p):
         steps = c.objects(run, "steps", where)
         if not steps:
             c.error("missing-field", f"{where}.steps", "a round without step results proves nothing.")
+        done = set()
         for index, step in enumerate(steps):
             swhere = f"{where}.steps[{index}]"
             ref = c.get(step, "step", swhere)
+            if ref in done:
+                c.error("bad-id", f"{swhere}.step", f"'{ref}' is already in this round, and only one result would count. Run it again in a new round.")
+            done.add(ref)
             if ref and hashes and ref not in hashes:
                 c.error("bad-ref", f"{swhere}.step", f"'{ref}' is not a deploy or rollback step. Use the step id so rounds can be compared.")
             if step.get("result") != "skipped" and not step.get("plan"):
@@ -632,6 +635,10 @@ def check_deploy(c, p):
         for phase in PHASES:
             for step in c.objects(data, phase, "deploy", required=False, ident="id"):
                 c.get(step, "do", f"deploy.{phase}.{step['id']}")
+                c.get(step, "command", f"deploy.{phase}.{step['id']}", required=False)
+        for step in c.objects(c.get(data, "rollback", "deploy", dict, required=False) or {}, "steps", "deploy.rollback", required=False, ident="id"):
+            c.get(step, "do", f"deploy.rollback.{step['id']}")
+            c.get(step, "command", f"deploy.rollback.{step['id']}", required=False)
         return
     c.get(data, "window", "deploy")
     measured = set()
@@ -646,13 +653,15 @@ def check_deploy(c, p):
             seen.add(step["id"])
             for key in ("do", "check"):
                 c.get(step, key, where)
+            c.get(step, "command", where, required=False)
             c.number(step, "minutes", where, required=False)
             c.get(step, "irreversible", where, bool, required=False)
             c.refs(step, "tasks", p.tasks, where, required=False)
+            goals = set(c.refs(step, "goals", p.goals, where, required=False))
             if phase == "after":
                 c.enum(step, "kind", AFTER_KINDS, where)
-                measured |= set(c.refs(step, "goals", p.goals, where, required=False))
-            if phase == "during" and not c.get(step, "not_rehearsed", where, dict, required=False):
+                measured |= goals
+            if phase == "during" and c.get(step, "not_rehearsed", where, dict, required=False) is None:
                 state = p.rehearsed(step["id"])[0]
                 if state != "ok":
                     c.warn(f"step-{state}", where, REHEARSAL_HELP[state])
@@ -672,6 +681,7 @@ def check_deploy(c, p):
                 c.error("bad-id", f"deploy.rollback.{step['id']}", "already used by another deploy step.")
             for key in ("do", "check"):
                 c.get(step, key, f"deploy.rollback.{step['id']}")
+            c.get(step, "command", f"deploy.rollback.{step['id']}", required=False)
         if "rehearsal" in p.data and rollback_gaps(p):
             c.warn("rollback-not-rehearsed", "deploy.rollback", f"no rollback round has passed these steps as written: {', '.join(rollback_gaps(p))}.")
 
@@ -941,14 +951,16 @@ class UpgradeSite(kit.TabbedSite):
         data, changes = self.p.data["gap"], self.p.changes
         out = self.hero("gap", f'<p class="kit-lead">{self.tx("gap", "summary")}</p>')
         pair = {k: self.figure(data[f"diagram_{k}"], "gap", f"diagram_{k}.caption") for k in ("before", "after") if data.get(f"diagram_{k}")}
-        if len(pair) == 2:
+        if len(pair) == 1:
+            out += self.section("up_picture", *pair.values())
+        elif pair:
             out += self.section("up_picture", self.part("pair", attrs="", before=pair["before"], after=pair["after"], compare=self.part("compare_button")))
         rows = [[f'<span id="x-{esc(cid, quote=True)}" class="kit-anchor"><code>{esc(cid)}</code> {self.tx(f"gap.{cid}", "name") or self.comp_name(x["component"])}</span>{self.moved_links(x)}', self.badge(x["change"]), self.before(x),
                  self.tx(f"gap.{cid}", "after") or "&ndash;", self.tx(f"gap.{cid}", "why"), self.ui(f"up_risk_{x['risk']}"), self.goal_refs(x)]
                 for cid, x in changes.items() if x["change"] != "kept"]
         heads = [self.ui(k) for k in ("up_part", "up_change", "up_before", "up_after", "up_why", "up_risk", "up_goal")]
         out += self.section("up_changes", self.table("Changes", heads, rows) if rows else self.empty())
-        kept = [[f'<code>{esc(cid)}</code> {self.comp_name(x["component"])}{self.moved_links(x)}', self.tx(f"gap.{cid}", "keeps_working_check")] for cid, x in changes.items() if x["change"] == "kept"]
+        kept = [[f'<span id="x-{esc(cid, quote=True)}" class="kit-anchor"><code>{esc(cid)}</code> {self.comp_name(x["component"])}</span>{self.moved_links(x)}', self.tx(f"gap.{cid}", "keeps_working_check")] for cid, x in changes.items() if x["change"] == "kept"]
         out += self.section("up_kept", self.table("Kept as is", [self.ui("up_part"), self.ui("up_keeps_check")], kept) if kept else self.empty(), "up_kept_note")
         goals = [[self.goal_name_plain(g), self.measured(g, "now"), self.measured(g, "target"), " ".join(self.ref(cid, "x-") for cid, x in changes.items() if gid in (x.get("goals") or []))] for gid, g in self.p.goals.items()]
         return out + self.section("up_goal_cover", self.table("Goal coverage", [self.ui(k) for k in ("up_measure", "up_now", "up_target", "up_moved_by")], goals))
@@ -1007,10 +1019,10 @@ class UpgradeSite(kit.TabbedSite):
         failing = [s["id"] for s in during if s["id"] not in exempt and self.p.rehearsed(s["id"])[0] != "ok"]
         problems = [x for _, run in self.p.rounds for x in run.get("problems") or [] if x["status"] == "open"]
         gaps = rollback_gaps(self.p)
-        return [(bool(during) and not failing, "up_ready_steps", ", ".join(failing) if during else self.ui("up_no_deploy_yet")),
-                *([(False, "up_ready_exempt", ", ".join(exempt))] if exempt else []),
+        return [(bool(during) and not failing and not exempt, "up_ready_steps", esc(", ".join(failing + exempt)) if during else self.ui("up_no_deploy_yet")),
+                *([(False, "up_ready_exempt", esc(", ".join(exempt)))] if exempt else []),
                 (bool(self.p.rounds) and not problems, "up_ready_problems", str(len(problems)) if problems else ""),
-                (bool(self.p.rollback_steps) and not gaps, "up_ready_rollback", ", ".join(gaps))]
+                (bool(self.p.rollback_steps) and not gaps, "up_ready_rollback", esc(", ".join(gaps)))]
 
     def tab_rehearsal(self):
         runs = {run["id"]: run for _, run in self.p.rounds}
@@ -1045,7 +1057,7 @@ class UpgradeSite(kit.TabbedSite):
                     cell += f' {timing.duration(step["seconds"], exact=True)}'
                     peer = next((r for r in reversed(runs[:index]) if self.like(r) == self.like(run)), None)
                     earlier = self.p.round_steps(peer).get(sid, {}) if peer else {}
-                    old = earlier.get("seconds") if earlier.get("result") == step["result"] == "pass" and earlier.get("plan") == step.get("plan") else None  # a failed run stops early
+                    old = earlier.get("seconds") if earlier.get("result") == step["result"] == "pass" and step.get("plan") and earlier.get("plan") == step["plan"] else None  # a failed run stops early
                     if old is not None and old != step["seconds"]:
                         faster = step["seconds"] < old
                         cell += f'<br><span class="muted">{self.ui("up_faster" if faster else "up_slower")} {timing.duration(abs(step["seconds"] - old), exact=True)} ({esc(peer["id"])})</span>'
@@ -1078,6 +1090,10 @@ class UpgradeSite(kit.TabbedSite):
                          table=self.table(f"Results of {run['id']}", [self.ui(k) for k in ("up_step", "up_result", "up_time", "up_proof")], rows), **slots)
 
     # --- 6 deploy
+    def is_guess(self, step):
+        state, _, result = self.p.rehearsed(step["id"])
+        return step.get("minutes") is not None and not (state == "ok" and result.get("seconds") is not None)
+
     def step_time(self, step):
         """(minutes_or_None, html). A rehearsed time wins over a guess, and the page says which one it is."""
         state, run, result = self.p.rehearsed(step["id"])
@@ -1092,8 +1108,8 @@ class UpgradeSite(kit.TabbedSite):
         totals = {phase: [self.step_time(s)[0] for s in self.p.steps(phase)] for phase in PHASES}
         out += self.hero("deploy", f'<p class="kit-lead">{esc(data["window"])}</p>')
         out += self.stats([(timing.duration(sum(t for t in times if t is not None)) if any(t is not None for t in times) else "?",
-                            self.ui(f"up_ph_{phase}") + (f' &middot; {self.ui("up_has_guess")}' if any(self.p.rehearsed(s["id"])[0] != "ok" and s.get("minutes") is not None for s in self.p.steps(phase)) else "") + (f' ({sum(1 for t in times if t is None)} {self.ui("up_untimed")})' if None in times else "")) for phase, times in totals.items()])
-        no_return = next((s["id"] for s in self.p.steps("during") if s.get("irreversible")), None)
+                            self.ui(f"up_ph_{phase}") + (f' &middot; {self.ui("up_has_guess")}' if any(self.is_guess(s) for s in self.p.steps(phase)) else "") + (f' ({sum(1 for t in times if t is None)} {self.ui("up_untimed")})' if None in times else "")) for phase, times in totals.items()])
+        no_return = next((s["id"] for phase in PHASES for s in self.p.steps(phase) if s.get("irreversible")), None)
         for phase in PHASES:
             out += self.section(f"up_ph_{phase}", f'<ol class="kit-steps">{"".join(self.deploy_step(s, phase, s["id"] == no_return) for s in self.p.steps(phase))}</ol>', f"up_ph_{phase}_note")
         back = data["rollback"]
@@ -1177,9 +1193,9 @@ def cmd_approve(args):
     if not project.has(args.tab):
         raise DataError(f"{args.tab} has no data yet, or is still a draft ({FILES[args.tab]}).")
     findings = validate(project)
-    blocking = [f for f in findings if f.severity == "error" and f.code != "not-approved" and belongs_to(f.where, args.tab)]
+    blocking = [f for f in findings if f.severity == "error" and f.code != "not-approved" and (belongs_to(f.where, args.tab) or f.code == "secret" or f.where == "progress.json.approved")]
     approved = project.progress.get("approved") or {}
-    pending = [t for t in TABS[:TABS.index(args.tab)] if project.approval(t) != "ok"]
+    pending = [t for t in TABS[:TABS.index(args.tab)] if project.approval(t) != "ok"] if isinstance(approved, dict) else []
     if args.tab != "goal":  # the gate every later page depends on: critical facts must be verified or accepted first
         blocking += [f for f in findings if f.code == "critical-unverified" and f not in blocking]
     if blocking or pending:
@@ -1188,7 +1204,8 @@ def cmd_approve(args):
         log.error("FAIL   %s not approved: %s", args.tab, f"{pending[0]} is not approved, or was edited since; approve it first" if pending else f"{len(blocking)} finding(s) to fix")
         report("approve", failed=1)
         return 1
-    progress = {"mode": project.progress.get("mode", "step"), "approved": {**approved, args.tab: fingerprint(project, args.tab)}}
+    mode = project.progress.get("mode")
+    progress = {"mode": mode if mode in ("step", "auto") else "step", "approved": {**approved, args.tab: fingerprint(project, args.tab)}}
     (project.root / "progress.json").write_text(json.dumps(progress, indent=1) + "\n", encoding="utf-8")
     if args.tab in timing.open_states(timing.load(project.root)):
         timing.record(project.root, "stop", args.tab)

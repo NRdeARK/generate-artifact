@@ -105,7 +105,7 @@ def check_stats(c, block, where):
 
 
 def check_cards(c, block, where):
-    check_items(c, block, where, lambda item, at: [c.get(item, key, at) for key in ("title", "body")])
+    check_items(c, block, where, lambda item, at: [c.get(item, key, at, required=key != "tag") for key in ("title", "body", "tag")])
 
 
 def check_cells(c, row, columns, where):
@@ -139,6 +139,7 @@ def check_bars(c, block, where):
 def check_steps(c, block, where):
     def each(item, at):
         c.get(item, "title", at)
+        c.get(item, "body", at, required=False)
         c.enum(item, "status", STEP_STATES, at, required=False)
     check_items(c, block, where, each)
 
@@ -178,6 +179,8 @@ def validate(data, th, root):
     if not tabs:
         c.error("missing-field", "page.tabs", "needs at least one tab.")
     for tab in tabs:
+        if tab["id"] == "tab":
+            c.error("bad-id", "page.tabs", "'tab' is reserved. Give this tab another id.")
         c.get(tab, "label", tab["id"])
         blocks = c.objects(tab, "blocks", tab["id"])
         if not blocks:
@@ -185,6 +188,7 @@ def validate(data, th, root):
         for index, block in enumerate(blocks):
             where = f"{tab['id']}.{index}"
             c.get(block, "title", where, required=False)
+            c.get(block, "source", where, required=False)
             kind = c.enum(block, "type", tuple(CHECKS), where)
             if kind:
                 CHECKS[kind](c, block, where)

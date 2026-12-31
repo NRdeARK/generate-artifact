@@ -9,24 +9,24 @@ Turns the `skill-eval.json` that `dev-flow`'s `skill-eval.py` writes into a sing
 
 ## Commands
 
-Run from the plugin root (it needs the `solution-artifact` skill next to it, which holds `shared/`).
+Paths here are relative to this file; you work in the user's project, so call the scripts by their full path (it needs the `solution-artifact` skill next to it, which holds `shared/`).
 
 ```sh
-python skills/skill-eval-artifact/scripts/skill_eval_sync.py validate  <skill-eval.json> [--strict]
-python skills/skill-eval-artifact/scripts/skill_eval_sync.py render    <skill-eval.json> [-o out.html] [--theme NAME|FILE.css] [--fonts local|google] [--dry-run]
-python skills/skill-eval-artifact/scripts/skill_eval_sync.py i18n-diff <skill-eval.json>
+python scripts/skill_eval_sync.py validate  <skill-eval.json> [--strict]
+python scripts/skill_eval_sync.py render    <skill-eval.json> [-o out.html] [--theme NAME|FILE.css] [--fonts local|google] [--dry-run]
+python scripts/skill_eval_sync.py i18n-diff <skill-eval.json>
 ```
 
 - `validate`: exit 0 clean, 1 on errors (or warnings with `--strict`), 2 on unreadable data or missing `shared/`.
-- `render`: refuses invalid data (exit 1). Default output is `<stem>.html` next to the input; fonts are copied to `fonts/` beside it.
+- `render`: refuses invalid data (exit 1). Default output is `<stem>.html` next to the input; fonts are inside the page.
 - `i18n-diff`: prints the entries whose Thai in the sibling `<stem>.th.json` is missing or stale, as JSON.
 
 ## Steps
 
 1. `validate` the file. Fix errors. A missing `.th.json` is a warning only.
 2. If Thai is wanted, run `i18n-diff`, translate the listed entries into `<stem>.th.json` as `{key: {source_hash, text: {path: thai}}}`, run `i18n-diff` again until it prints `[]`.
-3. Time the work with `python <plugin root>/skills/solution-artifact/shared/timing.py start|wait|stop <skill-eval.json> page` (writes `<stem>.timing.json`; the total shows in the footer).
-4. `render`, then give the user the HTML path. Transcripts and grading files are read and inlined into the page, so the rendered HTML is self-contained (keep `fonts/` next to it when using `--fonts local`).
+3. Time the work, from before step 1, with `python ../solution-artifact/shared/timing.py start|wait|stop <skill-eval.json> page` (writes `<stem>.timing.json`; the total shows in the footer).
+4. `render`, then give the user the HTML path. Transcripts and grading files are read and inlined into the page, so the rendered HTML is self-contained.
 
 ## What the page shows (and rules)
 

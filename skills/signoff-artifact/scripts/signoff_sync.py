@@ -577,7 +577,7 @@ class Signoff(_Renderer):
         super().__init__(template_dirs=(TEMPLATES,), **kwargs)
         self.data, self.root, self.out_dir = data, Path(root), Path(out_dir)
         self.entries, self.th_text = build_entries(data), th or {}
-        self.media_count, self.totals = 0, totals or {}
+        self.media_count, self.totals = 0, {} if totals is None else totals
 
     # --- small pieces
     def plain(self, value):
@@ -746,7 +746,7 @@ class Signoff(_Renderer):
         tabs = "".join(self.part("tab_section", tab=tab, active=" active" if tab == "overview" else "", content=html + timing.section_line(self, self.totals, tab)) for tab, html in sections.items())
         labels = {f"label_{k}": core.esc(self.ui_plain(f"viewer.{k}"), quote=True) for k in ("zoom_in", "zoom_out", "fit", "close", "sync_zoom", "sync_pan", "layout", "layout_side", "layout_stack")}
         return self.fill(self.template("_page.html"), lang=self.lang, title=core.esc(f'{work["title"]} - sign-off'), project=self.tx("work", "title"), nav=self.nav(),
-                         content=tabs, footer=" &middot; ".join(x for x in (self.ui("so_footer"), timing.total_line(self, self.totals, 2)) if x), theme_css=self.theme_css, base_css=self.base_css, base_js=self.base_js,
+                         content=tabs, footer=" &middot; ".join(x for x in (self.ui("so_footer"), timing.total_line(self, self.totals, list(sections))) if x), theme_css=self.theme_css, base_css=self.base_css, base_js=self.base_js,
                          page_css=(TEMPLATES / "signoff.css").read_text(encoding="utf-8"), page_js=(TEMPLATES / "signoff.js").read_text(encoding="utf-8"), **labels)
 
 
@@ -853,6 +853,7 @@ def main(argv=None):
     logging.basicConfig(level=logging.INFO, format="%(message)s", stream=sys.stderr)
     try:
         core.ensure()  # a missing shared/ is a DataError (exit 2), never a raw ImportError
+        core.use_utf8()
         args = build_parser().parse_args(argv)
         return args.handler(args)
     except DataError as exc:

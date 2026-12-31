@@ -1157,7 +1157,7 @@ class Site(_Renderer):
 
     def updated(self):
         info = git_updated(self.p.root)
-        total = timing.total_line(self, self.totals, len(self.present))
+        total = timing.total_line(self, self.totals, self.present)
         return (esc(" · ".join(info)) if info else self.ui("footer.uncommitted")) + (f" &middot; {total}" if total else "")
 
     def before_after(self, heading_key):
@@ -1581,6 +1581,7 @@ def main(argv=None):
     logging.basicConfig(level=logging.INFO, format="%(message)s", stream=sys.stderr)
     try:
         core.ensure()  # a missing shared/ is a DataError (exit 2), never a raw ImportError
+        core.use_utf8()
         args = build_parser().parse_args(argv)
         return args.handler(args)
     except DataError as exc:

@@ -17,7 +17,7 @@ Every top-level file has `"schema": "upgrade/1"`; round files do not. Ids use le
 
 ## current.json
 - `summary`, `as_of` (YYYY-MM-DD), `diagrams[]`
-- `map`: `{component id: [column, row]}`, counted from 0. Places every part on the clickable map; the arrows are drawn for you. Follow the architecture diagram, left to right. Leave a cell empty where an arrow has to pass
+- `map`: `{component id: [column, row]}`, counted from 0 up to 9. Places every part on the clickable map; the arrows are drawn for you. Follow the architecture diagram, left to right. Leave a cell empty where an arrow has to pass
 - `components[]`: `id`, `name`, `role`, `kind`, `specs[]`, `depends_on[]` (the connections, below), `not_applicable[] {area, reason}`, `issues[] {what}`
   - `kind`: app, service, database, storage, queue, infrastructure, tool, external (all eight areas required); process, team (access, operations, cost required)
 - `short`: name in the box on the clickable map, at most 22 characters; needed only when `name` is longer

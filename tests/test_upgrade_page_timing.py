@@ -100,6 +100,32 @@ class TimingTests(TmpCase):
         with self.assertRaises(core.DataError):
             self.rec("start", "a", 0)
 
+    def test_clock_that_moves_back_and_empty_section_do_not_damage_the_file(self):
+        self.rec("start", "a", 10)
+        self.rec("stop", "a", 4)
+        self.assertEqual(timing.summarize(timing.load(self.tmp))["a"]["work"], 0)
+        with self.assertRaises(core.DataError):
+            self.rec("start", " ", 20)
+        self.assertEqual(len(timing.load(self.tmp)), 2)
+        self.assertEqual([p.name for p in self.tmp.iterdir()], ["timing.json"])
+
+    def test_hidden_times_stay_hidden_before_anything_is_timed(self):
+        page = self.tmp / "page.json"
+        shutil.copy(PAGE / "examples" / "sample-report" / "page.json", page)
+        quiet(timing.main, "hide", str(page))
+        self.assertEqual(quiet(ps.main, "render", str(page), "-o", str(self.tmp / "o.html"))[0], 0)
+        self.assertNotIn("data-time-section", (self.tmp / "o.html").read_text(encoding="utf-8"))
+
+    def test_total_counts_only_the_sections_on_the_page(self):
+        self.rec("start", "overveiw", 0)
+        self.rec("start", "overview", 5)
+        self.assertIn("1/2", timing.total_line(core.Renderer(), timing.page_totals(self.tmp), ["overview", "usecases"]))
+
+    def test_artifact_folder_may_also_hold_a_single_file_page(self):
+        for name in ("signoff.json", "intent.md"):
+            (self.tmp / name).write_text("{}", encoding="utf-8")
+        self.assertEqual(timing.path_for(self.tmp).name, "timing.json")
+
     def test_existing_skills_show_the_time(self):
         """Never timed: every section says 'no data'. Timed: the real numbers."""
         scripts = {name: REPO / "skills" / name / "scripts" for name in ("solution-artifact", "signoff-artifact", "skill-eval-artifact")}
@@ -163,6 +189,65 @@ class UpgradeTests(TmpCase):
         code, _ = quiet(up.main, "render", str(self.dir))
         self.assertEqual(code, 0)
         return (self.dir / "build" / "index.html").read_text(encoding="utf-8")
+
+    def test_empty_proof_is_not_proof(self):
+        for change in ({"source": {}}, {"checked": {}}):
+            with self.subTest(change=change):
+                kept = {}
+                self.spec(lambda x: (kept.update(x), x.update(status="verified", **change)))
+                self.assertIn("missing-field", self.codes("error"))
+                self.spec(lambda x: x.update(kept))
+
+    def test_half_filled_proof_on_an_open_fact_is_an_error_not_a_crash(self):
+        self.spec(lambda x: x.update(status="unknown", to_find_out="Ask.", source={"ref": "x"}, checked={"note": "tried"}))
+        self.assertIn("missing-field", self.codes("error"))
+
+    def test_date_with_words_after_it_is_refused(self):
+        self.edit("current.json", lambda d: d.update(as_of=d["as_of"] + " or so"))
+        self.assertIn("bad-date", self.codes("error"))
+
+    def test_line_range_covers_its_last_line(self):
+        (self.tmp / "r" / ".git").mkdir(exist_ok=True)
+        (self.tmp / "r" / "a.txt").write_text("".join(f"line number {i}\n" for i in range(1, 31)), encoding="utf-8")
+        for ref, codes in (("a.txt:1-20", set()), ("a.txt:1-99", {"source-missing"}), ("a.txt:9-3", {"source-missing"}), ("a.txt:1", {"evidence-mismatch"})):
+            checker = up.kit.Checker(self.dir)
+            up.check_file_ref(checker, ref, "x", "line number 18")
+            self.assertEqual({f.code for f in checker.findings}, codes, ref)
+
+    def test_same_step_twice_in_one_round_is_refused(self):
+        self.edit("rehearsals/02.json", lambda d: d["steps"].insert(0, {**d["steps"][0], "result": "fail", "note": "x"}))
+        self.assertIn("bad-id", self.codes("error"))
+
+    def test_draft_plan_cannot_put_html_on_the_page(self):
+        self.edit("deploy.json", lambda d: (d.update(draft=True), d["rollback"]["steps"][0].update(id="<img src=x>")))
+        self.assertIn("bad-id", self.codes("error"))
+        self.assertNotIn("<img src=x>", up.UpgradeSite(up.Project(self.dir)).render())
+
+    def test_command_and_goals_are_checked_in_every_phase(self):
+        self.edit("deploy.json", lambda d: (d["before"][0].update(command=["ls"], goals=["NOPE"]), d["during"][0].update(not_rehearsed={})))
+        self.assertTrue({"bad-shape", "bad-ref", "missing-field"} <= self.codes("error"))
+
+    def test_untimed_rehearsal_leaves_the_total_marked_as_a_guess(self):
+        site = up.UpgradeSite(up.Project(self.dir))
+        site.p.rehearsed = lambda _: ("ok", {"id": "R", "environment": "e"}, {})
+        self.assertTrue(site.is_guess({"id": "X", "minutes": 15}))
+        self.assertFalse(site.is_guess({"id": "X"}))
+
+    def test_one_picture_is_shown_and_kept_changes_can_be_linked(self):
+        self.edit("gap.json", lambda d: d.pop("diagram_after"))
+        site = up.UpgradeSite(up.Project(self.dir))
+        site.template("upgrade.html")
+        page, kept = site.tab_gap(), [c for c, x in site.p.changes.items() if x["change"] == "kept"]
+        self.assertIn("kit-figure", page)
+        self.assertTrue(kept and all(f'id="x-{c}"' in page for c in kept))
+
+    def test_approve_stops_on_a_secret_in_thai_and_on_a_damaged_progress_file(self):
+        self.edit("i18n/th.json", lambda d: d.update(extra={"text": {"x": "password=hunter2secret99"}}))
+        self.assertEqual(quiet(up.main, "approve", str(self.dir), "goal")[0], 1)
+        self.edit("i18n/th.json", lambda d: d.pop("extra"))
+        self.assertEqual(quiet(up.main, "approve", str(self.dir), "goal")[0], 0)
+        self.edit("progress.json", lambda d: d.update(approved=["goal"]))
+        self.assertEqual(quiet(up.main, "approve", str(self.dir), "goal")[0], 1)
 
     def test_every_link_lists_what_goes_through_it(self):
         self.link(lambda l: l.update(carries=[]))
@@ -538,6 +623,38 @@ class PageTests(TmpCase):
         for item in data["tabs"][0]["blocks"][1]["items"]:
             item["value"] = 0
         self.assertIn("pg-bar", ps.PageSite(data, {}, self.tmp).render())
+
+
+    def test_optional_text_and_reserved_tab_id_are_checked(self):
+        data = self.load()
+        data["tabs"][0]["blocks"] = [{"type": "steps", "source": 3, "items": [{"title": "a", "body": ["b"]}]}, {"type": "cards", "items": [{"title": "a", "body": "b", "tag": 1}]}]
+        self.assertEqual(sum(1 for f in ps.validate(data, {}, self.tmp) if f.code == "bad-shape"), 3)
+        data = self.load()
+        data["tabs"][0]["id"] = "tab"
+        self.assertIn("bad-id", self.codes(data))
+
+
+class CoreInputTests(TmpCase):
+    SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="{}"><rect fill="{}" width="4" height="4"/></svg>'
+
+    def test_svg_references(self):
+        for value, ok in (("URL(https://evil.example/x)", False), ("url( //evil.example/x )", False), ("url(https://evil.example/x", False), ("url(&quot;#a&quot;)", True), ("url( #a )", True)):
+            clean, problems = core.sanitize_svg(self.SVG.format("0 0 9 9", value))
+            self.assertEqual((not problems, "fill=" in clean), (ok, ok), value)
+
+    def test_viewbox(self):
+        for box, ok in (("0 0 1e3 400", True), ("0,0,9,9", True), ("0 0 . 100", False), ("0 0 0 100", False), ("0 0 nan 9", False), ("", False)):
+            (self.tmp / "a.svg").write_text(self.SVG.format(box, "red"), encoding="utf-8")
+            self.assertEqual(bool(up.kit.read_svg(self.tmp, "a.svg")[0]), ok, box)
+
+    def test_damaged_thai_shows_english(self):
+        for th in ({"page": None}, {"page": {"text": None}}, {"page": {"text": {"t": 123}}}, {"page": {"text": {"t": "  "}}}):
+            self.assertIn('<span data-l="th">Hi</span>', core.tx({"page": {"t": "Hi"}}, th, "page", "t"))
+
+    def test_file_that_is_not_utf8_has_a_clear_message(self):
+        (self.tmp / "a.json").write_bytes(b'{"a": "\xff"}')
+        with self.assertRaises(core.DataError):
+            core.read_json(self.tmp / "a.json")
 
 
 class SharedLookTests(unittest.TestCase):

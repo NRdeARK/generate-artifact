@@ -3,6 +3,7 @@
 A Checker for JSON data, sanitized inline SVG with unique ids, accessible tables, status marks, and TabbedSite:
 the same header, tab bar, EN/TH toggle, diagram viewer and theme as the solution page.
 """
+import math
 import re
 import subprocess
 import xml.etree.ElementTree as ET
@@ -83,6 +84,7 @@ class Checker:
         values = self.get(parent, key, where, list, required) or []
         if required and not values and isinstance(parent.get(key), list):
             self.error("missing-ref", f"{where}.{key}", "needs at least one id.")
+        values = [v if isinstance(v, str) else repr(v) for v in values]
         for value in values:
             if value not in known:
                 self.error("bad-ref", f"{where}.{key}", f"'{value}' does not exist. Known: {', '.join(sorted(known)) or 'none yet'}.")
@@ -127,8 +129,14 @@ def read_svg(root, rel):
     if not clean:
         return "", "; ".join(problems)
     root_el = ET.fromstring(clean)
-    if not re.fullmatch(r"\s*(-?[\d.]+[\s,]+){2}[\d.]+[\s,]+[\d.]+\s*", root_el.get("viewBox") or ""):
-        return "", "needs a viewBox with four numbers."
+    try:
+        box = [float(n) for n in re.split(r"[\s,]+", (root_el.get("viewBox") or "").strip())]
+    except ValueError:
+        box = []
+    if len(box) != 4 or not all(math.isfinite(n) for n in box) or box[2] <= 0 or box[3] <= 0:
+        return "", "needs a viewBox with four numbers, and a width and height above 0."
+    if not len(root_el):
+        return "", "draws nothing."
     for element in root_el.iter():
         for attr in list(element.attrib):
             if attr.split("}")[-1].lower() == "style":
@@ -159,7 +167,7 @@ class TabbedSite(core.Renderer):
 
     def __init__(self, root, entries, th, totals=None, **kwargs):
         super().__init__(**kwargs)
-        self.root, self.entries, self.th_text, self.totals = Path(root), entries, th, totals or {}
+        self.root, self.entries, self.th_text, self.totals = Path(root), entries, th, {} if totals is None else totals
         self.svg_count = 0
 
     # --- pieces
@@ -221,7 +229,7 @@ class TabbedSite(core.Renderer):
             first = False
         labels = {f"label_{k}": esc(self.ui_plain(f"viewer.{k}"), quote=True) for k in VIEWER_LABELS}
         updated = git_updated(self.root)
-        foot = " &middot; ".join(x for x in (footer, f'{self.ui("footer.updated")} {esc(updated)}' if updated else "", timing.total_line(self, self.totals, len(sections))) if x)
+        foot = " &middot; ".join(x for x in (footer, f'{self.ui("footer.updated")} {esc(updated)}' if updated else "", timing.total_line(self, self.totals, [ident for ident, _, content in tabs if content is not None])) if x)
         kit_css = (core.TEMPLATES / "kit.css").read_text(encoding="utf-8")
         return self.fill(self.template("_tabs.html"), lang=self.lang, title=esc(title), project=brand or esc(title), nav_label=esc(nav_label, quote=True), nav="".join(nav) if len(tabs) > 1 else "",
                          content="".join(sections), footer=foot, theme_css=self.theme_css, base_css=self.base_css, page_css=kit_css + page_css, base_js=self.base_js, **labels)

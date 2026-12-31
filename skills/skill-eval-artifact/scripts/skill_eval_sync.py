@@ -423,7 +423,7 @@ def fmt_num(stat, unit="", digits=1):
 class SkillEvalSite(_Renderer):
     def __init__(self, data, th, root, theme=DEFAULT_THEME, fonts="local", totals=None):
         super().__init__(template_dirs=(TEMPLATES,), theme=theme, fonts=fonts)
-        self.data, self.root, self.totals = data, Path(root), totals or {}
+        self.data, self.root, self.totals = data, Path(root), {} if totals is None else totals
         self.entries, self.th_text = entries_of(data), th
         self.arms = [a for a in _list(data.get("arms")) if isinstance(a, dict)]
         self.cases = [c for c in _list(data.get("evals")) if isinstance(c, dict)]
@@ -616,7 +616,7 @@ class SkillEvalSite(_Renderer):
         name = _s(skill.get("name")) or "skill"
         return self.standalone_page(title=f"{self.ui_en['se_page_title']}: {name}", heading_html=f"{self.ui('se_page_title')}: {core.esc(name)}",
                                     subtitle=_s(self.data.get("generated_at")), content=content + timing.section_line(self, self.totals, "page"),
-                                    footer=" &middot; ".join(x for x in (self.ui("se_footer"), timing.total_line(self, self.totals, 1)) if x))
+                                    footer=" &middot; ".join(x for x in (self.ui("se_footer"), timing.total_line(self, self.totals, ["page"])) if x))
 
 
 # --------------------------------------------------------------------------- commands
@@ -684,6 +684,7 @@ def main(argv=None):
     logging.basicConfig(level=logging.INFO, format="%(message)s", stream=sys.stderr)
     try:
         core.ensure()  # a missing shared/ is a DataError (exit 2), never a raw ImportError
+        core.use_utf8()
         args = build_parser().parse_args(argv)
         return args.handler(args)
     except DataError as exc:

@@ -15,18 +15,20 @@ Exit codes: 0 ok; 2 bad timing file or a command that does not fit the current s
 import argparse
 import json
 import logging
+import os
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from artifact_core import DataError, bi, read_json  # noqa: E402
+from artifact_core import DataError, bi, esc, read_json, use_utf8  # noqa: E402
 
 log = logging.getLogger("timing")
 
 SCHEMA = "timing/1"
 STATES = {"start": "work", "wait": "wait", "stop": None}
 SINGLE_FILES = ("page.json", "signoff.json", "skill-eval.json")  # pages made from one data file keep their times beside it
+FOLDER_FILES = ("timing.json", "artifacts.json", "intent.md", "registry.json", "goal.json", "progress.json")  # marks a folder that is an artifact itself
 LONG_WORK_SECONDS = 4 * 3600  # one unbroken work stretch longer than this is probably a session left open
 
 
@@ -34,7 +36,7 @@ def path_for(target):
     """timing.json inside an artifact folder, or <stem>.timing.json beside a single data file."""
     target = Path(target)
     single = next((name for name in SINGLE_FILES if (target / name).is_file()), None)
-    if single:
+    if single and not any((target / name).is_file() for name in FOLDER_FILES):
         raise DataError(f"{target} holds {single}: pass that file, not the folder, or the page will not find the times.")
     return target / "timing.json" if target.is_dir() else target.with_name(f"{target.stem}.timing.json")
 
@@ -64,7 +66,7 @@ def read(target):
     for index, event in enumerate(data["events"]):
         at = parse_time(event.get("at"))
         section = event.get("section")
-        if event.get("event") not in STATES or not isinstance(section, str) or not section or at is None:
+        if not isinstance(event.get("event"), str) or event["event"] not in STATES or not isinstance(section, str) or not section or at is None:
             raise DataError(f"{path}: events[{index}] needs event ({', '.join(STATES)}), section and a time with a zone.")
         if last and at < last:
             raise DataError(f"{path}: events[{index}] is earlier than the event before it. Do not edit times by hand.")
@@ -87,7 +89,11 @@ def page_totals(target):
 
 
 def save(target, data):
-    path_for(target).write_text(json.dumps(data, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    """Write beside the file and swap it in: these times cannot be rebuilt, so a stop halfway must not cut the old file."""
+    path = path_for(target)
+    draft = path.with_name(path.name + ".tmp")
+    draft.write_text(json.dumps(data, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    os.replace(draft, path)
 
 
 def set_hidden(target, hidden):
@@ -131,8 +137,14 @@ def open_states(events):
 
 def record(target, command, section, now=None):
     """Append the event (and a stop for any other open section on `start`). Returns the events written."""
-    data, now = read(target), now or datetime.now(timezone.utc)
+    if not section.strip():
+        raise DataError("the section is empty. Give the tab or page id, e.g. goal.")
+    data, now = read(target), (now or datetime.now(timezone.utc)).replace(microsecond=0)
     events = data["events"]
+    last = parse_time(events[-1]["at"]) if events else now
+    if now < last:  # the computer clock moved back; an earlier time would make the file unreadable
+        log.warning("the clock is %d s behind the last recorded time, so that time is used", (last - now).total_seconds())
+        now = last
     states, stamp = open_states(events), now.isoformat(timespec="seconds")
     if states.get(section) == STATES[command]:
         log.info("skip   %s: already %s", section, STATES[command] or "stopped")
@@ -176,19 +188,21 @@ def section_line(renderer, totals, section):
             body += f' &middot; {renderer.ui("tm_open_" + entry["open"])}'
         if entry["longest"] > LONG_WORK_SECONDS:
             body += f' &middot; {renderer.ui("tm_long")} ({duration(entry["longest"])})'
-    return f'<p class="time-line" data-time-section="{section}"><span class="lbl">{renderer.ui("tm_title")}</span> {body}</p>'
+    return f'<p class="time-line" data-time-section="{esc(section, quote=True)}"><span class="lbl">{renderer.ui("tm_title")}</span> {body}</p>'
 
 
-def total_line(renderer, totals, sections=0):
-    """Total for the page footer; empty when nothing was timed. Says so when only some of the page's `sections` were timed."""
+def total_line(renderer, totals, sections=()):
+    """Total for the page footer; empty when nothing was timed. Says so when only some of the page's `sections` (ids) were timed."""
     if not totals or getattr(totals, "hidden", False):
         return ""
     work, wait = (sum(entry[key] for entry in totals.values()) for key in ("work", "wait"))
-    part = f' ({renderer.ui("tm_timed")} {len(totals)}/{sections})' if len(totals) < sections else ""
+    timed = sum(1 for section in sections if section in totals)
+    part = f' ({renderer.ui("tm_timed")} {timed}/{len(sections)})' if timed < len(sections) else ""
     return f'<span class="time-total">{renderer.ui("tm_total")}{part}: {renderer.ui("tm_work")} {duration(work)} &middot; {renderer.ui("tm_wait")} {duration(wait)}</span>'
 
 
 def main(argv=None):
+    use_utf8()
     logging.basicConfig(level=logging.INFO, format="%(message)s", stream=sys.stderr)
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)

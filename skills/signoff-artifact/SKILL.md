@@ -11,21 +11,21 @@ A sign-off page is for **finished** work. It has no review rounds and no "inconc
 
 ## Commands
 
-Run from the plugin root. Set `PYTHONIOENCODING=utf-8` on Windows.
+Paths here are relative to this file; you work in the user's project, so call the scripts by their full path. Set `PYTHONIOENCODING=utf-8` on Windows.
 
 ```sh
-python skills/signoff-artifact/scripts/signoff_sync.py validate  <signoff.json> [--strict]
-python skills/signoff-artifact/scripts/signoff_sync.py render    <signoff.json> [-o <out.html>] [--theme NAME|FILE.css] [--fonts local|google] [--dry-run]
-python skills/signoff-artifact/scripts/signoff_sync.py i18n-diff <signoff.json>
+python scripts/signoff_sync.py validate  <signoff.json> [--strict]
+python scripts/signoff_sync.py render    <signoff.json> [-o <out.html>] [--theme NAME|FILE.css] [--fonts local|google] [--dry-run]
+python scripts/signoff_sync.py i18n-diff <signoff.json>
 ```
 
 - `validate`: exit 0 ok; 1 errors (or warnings with `--strict`); 2 bad JSON, missing file, missing `shared/`.
-- `render`: runs validation first and refuses on errors. Warnings are logged and the page is still written. Screenshots and diagrams are embedded into the page (data URIs / inline SVG), so the HTML is one file; fonts are copied to `fonts/` next to it. Use `--dry-run` to see what would be written.
+- `render`: runs validation first and refuses on errors. Warnings are logged and the page is still written. Screenshots and diagrams are embedded into the page (data URIs / inline SVG), so the HTML is one file; fonts are inside it too. Use `--dry-run` to see what would be written.
 - `i18n-diff`: lists the entries whose Thai in the sibling `<stem>.th.json` is missing or stale, as JSON `{key, status, source_hash, text}`.
 
 ## Workflow
 
-0. Time the work: `python <plugin root>/skills/solution-artifact/shared/timing.py start|wait|stop <signoff.json> overview|usecases` (create the file first). Each tab and the footer show it; never edit times by hand.
+0. Time the work: `python ../solution-artifact/shared/timing.py start|wait|stop <signoff.json> overview|usecases` (create the file first). Each tab and the footer show it; never edit times by hand.
 1. Read `signoff.md` for the schema, the enums and the rules.
 2. Write `signoff.json` from the evidence you have. Do not invent results. Explain each repo in plain language (what it can do now), not as commits. Walk every use case through its scenarios (good, bad, edge) and show what the user saw (screenshots for UI) and what flowed behind the scenes (a flow diagram and a step-by-step trace for API / MCP / CLI work).
 3. Put the screenshots and diagrams next to `signoff.json` (workspace-relative, 3 MB each).

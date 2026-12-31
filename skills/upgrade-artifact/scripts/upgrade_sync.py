@@ -1149,9 +1149,13 @@ def report(command, succeeded=0, failed=0, skipped=0):
     log.info("Summary [%s] %s: processed=%d succeeded=%d failed=%d skipped=%d", command, datetime.now().isoformat(timespec="seconds"), succeeded + failed + skipped, succeeded, failed, skipped)
 
 
+def with_time(project, findings):
+    return findings + timing.check(project.root, [tab for tab in TABS if project.has(tab)], "error")
+
+
 def cmd_validate(args):
     project = Project(args.dir)
-    findings = validate(project)
+    findings = with_time(project, validate(project))
     for finding in findings:
         print(finding)
     errors, warnings = (sum(1 for f in findings if f.severity == s) for s in ("error", "warning"))
@@ -1164,7 +1168,7 @@ def cmd_validate(args):
 def cmd_render(args):
     """Refuses on any error except missing Thai (the page then falls back to English and says so in the log)."""
     project = Project(args.dir)
-    findings = validate(project)
+    findings = with_time(project, validate(project))
     blocking = [f for f in findings if f.severity == "error" and not f.code.startswith("th-")]
     for finding in findings:
         (log.error if finding in blocking else log.warning)("%s", finding)

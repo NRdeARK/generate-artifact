@@ -1,0 +1,25 @@
+{
+ "schema": "timing/1",
+ "events": [
+  {
+   "at": "2026-12-31T08:33:04+00:00",
+   "section": "overview",
+   "event": "start"
+  },
+  {
+   "at": "2026-12-31T08:33:06+00:00",
+   "section": "overview",
+   "event": "stop"
+  },
+  {
+   "at": "2026-12-31T08:33:06+00:00",
+   "section": "usecases",
+   "event": "start"
+  },
+  {
+   "at": "2026-12-31T08:33:07+00:00",
+   "section": "usecases",
+   "event": "stop"
+  }
+ ]
+}

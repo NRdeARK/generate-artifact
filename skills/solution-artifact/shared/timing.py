@@ -21,7 +21,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from artifact_core import DataError, bi, esc, read_json, use_utf8  # noqa: E402
+from artifact_core import DataError, Finding, bi, esc, read_json, use_utf8  # noqa: E402
 
 log = logging.getLogger("timing")
 
@@ -86,6 +86,19 @@ def page_totals(target):
     totals = Totals(summarize(load(target)))
     totals.hidden = read(target).get("hidden", False)
     return totals
+
+
+def check(target, sections, severity="warning", each=True):
+    """Findings for `sections` (ids) that were never timed. Nothing timed at all gets `severity`; some missing is a warning (each=False: silent).
+    Times that the user asked to leave off the page are not asked for."""
+    data = read(target)
+    timed = {event["section"] for event in data["events"]}
+    missing = [section for section in sections if section not in timed]
+    if data.get("hidden") or not missing or (len(missing) < len(sections) and not each):
+        return []
+    level = severity if len(missing) == len(sections) else "warning"
+    return [Finding(level, "not-timed", path_for(target).name, f"no time recorded for: {', '.join(missing)}. Run 'timing.py start <target> {missing[0]}' "
+                    "now and keep working; the time before that is lost and is never filled in by hand.")]
 
 
 def save(target, data):

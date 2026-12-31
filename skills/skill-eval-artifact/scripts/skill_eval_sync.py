@@ -287,6 +287,8 @@ def check(path, strict):
     root = Path(path).resolve().parent
     exists = th_path(path).is_file()
     findings = validate_result(data, root, load_th(path) if exists else None, th_exists=exists)
+    if not any(f.severity == "error" for f in findings):
+        findings += timing.check(path, ["page"], each=False)
     summary = Summary()
     summary.add(findings)
     failed = summary.errors or (strict and summary.warnings)

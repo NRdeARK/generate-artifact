@@ -3,6 +3,7 @@ import io
 import json
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -145,7 +146,7 @@ class TimingTests(TmpCase):
         html = (project / "build" / "index.html").read_text(encoding="utf-8")
         self.assertIn("12 min", html)
         self.assertIn("1/6", html)
-        shutil.copytree(REPO / "skills/signoff-artifact/examples/sample-signoff", self.tmp / "s")
+        shutil.copytree(REPO / "skills/signoff-artifact/examples/sample-signoff", self.tmp / "s", ignore=shutil.ignore_patterns("*.timing.json"))
         source = self.tmp / "s" / "signoff.json"
         timing.record(source, "start", "overview", T0)
         timing.record(source, "stop", "overview", T0 + timedelta(minutes=7))
@@ -584,6 +585,40 @@ def quiet_i18n(folder):
     (folder / "i18n" / "th.json").write_text(json.dumps(th, ensure_ascii=False), encoding="utf-8")
 
 
+class NotTimedTests(TmpCase):
+    """Each page type asks for the time in its own way: new kinds refuse, older kinds warn and still render."""
+
+    def run_script(self, script, *args):
+        done = subprocess.run([sys.executable, str(REPO / "skills" / script), *map(str, args)], capture_output=True, text=True, encoding="utf-8")
+        return done.returncode, done.stdout + done.stderr
+
+    def copy(self, source, *leave_out):
+        shutil.copytree(REPO / "skills" / source, self.tmp / "x", ignore=shutil.ignore_patterns("build", *leave_out))
+        return self.tmp / "x"
+
+    def test_upgrade_is_refused(self):
+        root = self.copy("upgrade-artifact/examples/sample-upgrade", "timing.json") / "docs/upgrade/postgres-17"
+        for command in ("validate", "render"):
+            code, out = self.run_script("upgrade-artifact/scripts/upgrade_sync.py", command, root)
+            self.assertEqual((code, "not-timed" in out), (1, True))
+
+    def test_older_kinds_warn_and_still_render(self):
+        for script, source, name in (("signoff-artifact/scripts/signoff_sync.py", "signoff-artifact/examples/sample-signoff", "signoff.json"),
+                                     ("skill-eval-artifact/scripts/skill_eval_sync.py", "skill-eval-artifact/examples/sample-skill-eval", "skill-eval.json"),
+                                     ("solution-artifact/scripts/artifact_sync.py", "solution-artifact/examples/sample-project/docs/artifact", "")):
+            with self.subTest(script=script):
+                root = self.copy(source, "*timing.json", "progress.json")
+                code, out = self.run_script(script, "validate", root / name)
+                self.assertEqual((code, "not-timed" in out), (0, True), out)
+                self.assertEqual(self.run_script(script, "render", root / name)[0], 0)
+                shutil.rmtree(root)
+
+    def test_approved_solution_stages_are_left_alone(self):
+        root = self.copy("solution-artifact/examples/sample-project/docs/artifact", "timing.json")
+        (root / "progress.json").write_text(json.dumps({"mode": "step", "approved": ["intent", "tab1", "tab2", "tab3", "tab4", "tab5"]}), encoding="utf-8")
+        self.assertNotIn("not-timed", self.run_script("solution-artifact/scripts/artifact_sync.py", "validate", root)[1])
+
+
 class PageTests(TmpCase):
     def load(self, name="sample-report"):
         return json.loads((PAGE / "examples" / name / "page.json").read_text(encoding="utf-8"))
@@ -596,6 +631,24 @@ class PageTests(TmpCase):
             source = PAGE / "examples" / name / "page.json"
             self.assertEqual(quiet(ps.main, "validate", str(source), "--strict")[0], 0)
             self.assertEqual(quiet(ps.main, "render", str(source), "-o", str(self.tmp / "o.html"))[0], 0)
+
+    def test_a_page_with_no_time_is_refused_until_the_clock_runs(self):
+        page = self.tmp / "page.json"
+        page.write_text(json.dumps(self.load()), encoding="utf-8")
+        code, out = quiet(ps.main, "validate", str(page))
+        self.assertEqual((code, "not-timed" in out), (1, True))
+        self.assertEqual(quiet(ps.main, "render", str(page))[0], 1)
+        self.assertFalse((self.tmp / "build").exists())
+        first, second = (tab["id"] for tab in self.load()["tabs"])
+        timing.record(page, "start", first)
+        self.assertEqual([(f.severity, second in f.message) for f in timing.check(page, [first, second], "error")], [("warning", True)])
+        self.assertEqual(quiet(ps.main, "render", str(page))[0], 0)
+
+    def test_hidden_times_are_not_asked_for(self):
+        page = self.tmp / "page.json"
+        page.write_text(json.dumps(self.load()), encoding="utf-8")
+        quiet(timing.main, "hide", str(page))
+        self.assertEqual(quiet(ps.main, "render", str(page))[0], 0)
 
     def test_numbers_without_a_source_warn(self):
         data = self.load()

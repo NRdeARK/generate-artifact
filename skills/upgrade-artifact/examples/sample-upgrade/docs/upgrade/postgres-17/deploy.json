@@ -1,0 +1,127 @@
+{
+ "schema": "upgrade/1",
+ "window": "2026-12-19 (Sat) 22:00 - 23:00",
+ "before": [
+  {
+   "id": "B1",
+   "do": "Tell users about the maintenance time",
+   "check": "The notice shows in the app",
+   "minutes": 10
+  },
+  {
+   "id": "B2",
+   "do": "Install pg_dump 17 next to the old one",
+   "check": "Both versions answer",
+   "minutes": 10,
+   "tasks": [
+    "T2"
+   ],
+   "command": "pg_dump-17 --version"
+  },
+  {
+   "id": "B3",
+   "do": "Update the pg_trgm extension",
+   "check": "The new version is listed",
+   "minutes": 2,
+   "command": "ALTER EXTENSION pg_trgm UPDATE;"
+  }
+ ],
+ "during": [
+  {
+   "id": "D1",
+   "do": "Turn on the maintenance page and stop the API",
+   "check": "No open connections remain",
+   "tasks": [
+    "T4"
+   ]
+  },
+  {
+   "id": "D2",
+   "do": "Take a snapshot",
+   "check": "The snapshot is marked available"
+  },
+  {
+   "id": "D3",
+   "do": "Upgrade the database to 17",
+   "check": "The server answers with version 17",
+   "command": "terraform apply -var engine_version=17.2"
+  },
+  {
+   "id": "D4",
+   "do": "Start the API and turn off the maintenance page",
+   "check": "The API test set passes",
+   "irreversible": true
+  }
+ ],
+ "after": [
+  {
+   "id": "A1",
+   "do": "Read the version and the downtime",
+   "check": "Version 17, under 15 minutes",
+   "kind": "check",
+   "goals": [
+    "G1",
+    "G2"
+   ],
+   "minutes": 2
+  },
+  {
+   "id": "A2",
+   "do": "Refresh the planner statistics",
+   "check": "The command finishes without errors",
+   "kind": "setup",
+   "minutes": 5,
+   "command": "vacuumdb --analyze-in-stages projects"
+  },
+  {
+   "id": "A3",
+   "do": "Run the weekly export by hand",
+   "check": "It finishes in under 6 minutes",
+   "kind": "run",
+   "goals": [
+    "G3"
+   ],
+   "tasks": [
+    "T2"
+   ]
+  },
+  {
+   "id": "A4",
+   "do": "Force the export to fail once",
+   "check": "A message arrives",
+   "kind": "test",
+   "tasks": [
+    "T3"
+   ],
+   "minutes": 5,
+   "goals": [
+    "G4"
+   ]
+  },
+  {
+   "id": "A5",
+   "do": "Compare the written steps with the rehearsal results",
+   "check": "The upgrade and going back both passed as written",
+   "kind": "check",
+   "goals": [
+    "G5"
+   ],
+   "minutes": 5
+  }
+ ],
+ "rollback": {
+  "trigger": "Step D3 fails, or takes more than 12 minutes",
+  "steps": [
+   {
+    "id": "K1",
+    "do": "Restore the snapshot from D2",
+    "check": "The server answers with version 14"
+   },
+   {
+    "id": "K2",
+    "do": "Point the API at the restored database and start it",
+    "check": "The API test set passes"
+   }
+  ]
+ }
+}

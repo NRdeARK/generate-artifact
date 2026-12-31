@@ -29,11 +29,11 @@ if sys.version_info < (3, 9):
 
 SKILL_DIR = Path(__file__).resolve().parent.parent  # resolve() first, so a symlinked skill still finds the real plugin
 TEMPLATES = SKILL_DIR / "templates"
-SHARED_DIR = SKILL_DIR.parent.parent / "shared"
+SHARED_DIR = SKILL_DIR.parent / "solution-artifact" / "shared"
 
 
 def _import_core():
-    """The plugin-root shared core, or None when shared/ is missing (main() then exits 2 with a clear message)."""
+    """The shared core, or None when shared/ is missing (main() then exits 2 with a clear message)."""
     if not (SHARED_DIR / "artifact_core.py").is_file():
         return None
     if str(SHARED_DIR) not in sys.path:
@@ -44,6 +44,7 @@ def _import_core():
 
 core = _import_core()
 if core is not None:
+    import timing
     from artifact_core import DataError, Finding, DEFAULT_THEME, FONT_MODES, source_hash  # noqa: F401
     _Renderer = core.Renderer
 else:
@@ -53,7 +54,7 @@ else:
     class _MissingCore:
         def __getattr__(self, name):
             raise DataError(f"shared/ is missing: expected {SHARED_DIR / 'artifact_core.py'}. "
-                            "Reinstall the generate-artifact plugin; shared/ must sit next to skills/.")
+                            "Reinstall the generate-artifact plugin; shared/ comes inside skills/solution-artifact/.")
 
     core, _Renderer = _MissingCore(), object
     DEFAULT_THEME, FONT_MODES = "anthropic", ("local", "google")
@@ -164,7 +165,7 @@ def image_size(data, ext):
 
 def _float(value, units=True):
     """A finite float from an SVG number such as -.5, 1e2 or 12px (`px` only when units=True); None when it is not one."""
-    match = re.match(r"^\s*([-+]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][-+]?[0-9]+)?)\s*" + ("(?:px)?\s*" if units else "") + "$", value or "")
+    match = re.match(r"^\s*([-+]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][-+]?[0-9]+)?)\s*" + (r"(?:px)?\s*" if units else "") + "$", value or "")
     number = float(match.group(1)) if match else None
     return number if number is not None and number == number and abs(number) != float("inf") else None
 
@@ -572,11 +573,11 @@ PILL_LABEL = {"pass": "so_st_pass", "block": "so_st_block",
 
 
 class Signoff(_Renderer):
-    def __init__(self, data, root, out_dir, th=None, **kwargs):
+    def __init__(self, data, root, out_dir, th=None, totals=None, **kwargs):
         super().__init__(template_dirs=(TEMPLATES,), **kwargs)
         self.data, self.root, self.out_dir = data, Path(root), Path(out_dir)
         self.entries, self.th_text = build_entries(data), th or {}
-        self.media_count = 0
+        self.media_count, self.totals = 0, {} if totals is None else totals
 
     # --- small pieces
     def plain(self, value):
@@ -742,10 +743,10 @@ class Signoff(_Renderer):
                 repos=self.repo_cards(), deferred=self.deferred(), skill_eval=self.skill_eval()),
             "usecases": self.fill(content.split("<!--tab:usecases-->")[1], use_cases=self.use_cases()),
         }
-        tabs = "".join(self.part("tab_section", tab=tab, active=" active" if tab == "overview" else "", content=html) for tab, html in sections.items())
+        tabs = "".join(self.part("tab_section", tab=tab, active=" active" if tab == "overview" else "", content=html + timing.section_line(self, self.totals, tab)) for tab, html in sections.items())
         labels = {f"label_{k}": core.esc(self.ui_plain(f"viewer.{k}"), quote=True) for k in ("zoom_in", "zoom_out", "fit", "close", "sync_zoom", "sync_pan", "layout", "layout_side", "layout_stack")}
-        return self.fill(self.template("_page.html"), lang=self.lang, title=core.esc(f'{work["title"]} - sign-off'), project=core.esc(work["title"]), nav=self.nav(),
-                         content=tabs, footer=self.ui("so_footer"), theme_css=self.theme_css, base_css=self.base_css, base_js=self.base_js,
+        return self.fill(self.template("_page.html"), lang=self.lang, title=core.esc(f'{work["title"]} - sign-off'), project=self.tx("work", "title"), nav=self.nav(),
+                         content=tabs, footer=" &middot; ".join(x for x in (self.ui("so_footer"), timing.total_line(self, self.totals, list(sections))) if x), theme_css=self.theme_css, base_css=self.base_css, base_js=self.base_js,
                          page_css=(TEMPLATES / "signoff.css").read_text(encoding="utf-8"), page_js=(TEMPLATES / "signoff.js").read_text(encoding="utf-8"), **labels)
 
 
@@ -800,7 +801,7 @@ def cmd_render(args):
     target = Path(args.output) if args.output else path.with_suffix(".html")
     th, _ = load_th(path)
     try:
-        site = Signoff(data, path.resolve().parent, target.resolve().parent, th=th, theme=args.theme, fonts=args.fonts)
+        site = Signoff(data, path.resolve().parent, target.resolve().parent, th=th, totals=timing.page_totals(path), theme=args.theme, fonts=args.fonts)
         page = site.page()
     except (KeyError, ValueError, TypeError, AttributeError) as exc:  # DataError (a bad theme) propagates to main(): exit 2
         log.error("FAIL   %s: %s", target, exc)
@@ -852,6 +853,7 @@ def main(argv=None):
     logging.basicConfig(level=logging.INFO, format="%(message)s", stream=sys.stderr)
     try:
         core.ensure()  # a missing shared/ is a DataError (exit 2), never a raw ImportError
+        core.use_utf8()
         args = build_parser().parse_args(argv)
         return args.handler(args)
     except DataError as exc:

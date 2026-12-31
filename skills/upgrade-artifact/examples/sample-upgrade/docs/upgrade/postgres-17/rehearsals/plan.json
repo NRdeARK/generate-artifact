@@ -1,0 +1,26 @@
+{
+ "schema": "upgrade/1",
+ "rounds": [
+  {
+   "id": "R1",
+   "kind": "full",
+   "environment": "test copy of production",
+   "goal": "Find out what breaks and how long it takes",
+   "pass_when": "Every step passes in under 15 minutes"
+  },
+  {
+   "id": "R2",
+   "kind": "full",
+   "environment": "test copy of production",
+   "goal": "Repeat with the extension fix",
+   "pass_when": "Every step passes in under 15 minutes"
+  },
+  {
+   "id": "R3",
+   "kind": "rollback",
+   "environment": "test copy of production",
+   "goal": "Practise going back",
+   "pass_when": "Version 14 is back with all rows"
+  }
+ ]
+}

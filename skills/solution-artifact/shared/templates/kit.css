@@ -1,0 +1,79 @@
+/* Kit: the parts shared by the upgrade page and general pages. Structure only; every colour and font comes from the theme. */
+.kit-page main { gap: 40px; padding-top: 32px; padding-bottom: 56px; }
+@media (min-width: 1200px) { .kit-page .top { flex-wrap: nowrap; } .kit-page .nav { flex: none; } }
+.kit-page .tab-section.active { gap: 36px; }
+.kit-hero { display: flex; flex-direction: column; gap: 12px; padding-bottom: 28px; border-bottom: 1px solid var(--border); }
+.kit-hero h1 { font-size: 40px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.15; max-width: 32ch; }
+.kit-lead { font-family: var(--font-display); font-size: 20px; line-height: 1.5; max-width: 62ch; }
+.kit-body { font-size: 15px; line-height: 1.65; max-width: 70ch; }
+.kit-section { display: flex; flex-direction: column; gap: 12px; scroll-margin-top: calc(var(--header-h, 0px) + 12px); }
+.kit-section h2 { font-size: 26px; font-weight: 600; letter-spacing: -0.01em; }
+.kit-note { color: var(--fg-muted); font-size: 14px; max-width: 72ch; margin: -6px 0 0; }
+.kit-empty { color: var(--fg-muted); font-style: italic; }
+.kit-anchor { scroll-margin-top: calc(var(--header-h, 0px) + 48px); }
+.kit-plain { list-style: none; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.kit-page pre { margin: 6px 0 0; padding: 9px 12px; font-family: var(--font-mono); font-size: 12px; line-height: 1.5; background: var(--surface-alt); border: 1px solid var(--border); border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.kit-callout { padding: 12px 16px; border: 1px solid var(--concern-bd); border-left-width: 4px; border-radius: 6px; background: var(--concern-bg); color: var(--concern-fg); max-width: 80ch; }
+.kit-callout.bad { border-color: var(--block-bd); background: var(--block-bg); color: var(--block-fg); }
+.kit-callout.good { border-color: var(--pass-bd); background: var(--pass-bg); color: var(--pass-fg); }
+.kit-callout.info { border-color: var(--border); background: var(--surface); color: var(--fg); }
+.kit-callout a { color: inherit; }
+
+/* headline numbers */
+.kit-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+.kit-stat { display: flex; flex-direction: column; gap: 4px; padding: 14px 18px; border: 1px solid var(--border); border-top: 3px solid var(--unchanged-bd); border-radius: 8px; background: var(--surface); }
+.kit-stat strong { font-family: var(--font-display); font-size: 30px; line-height: 1.15; }
+.kit-stat > span { font-size: 13px; color: var(--fg-muted); }
+.kit-stat.good { border-top-color: var(--pass-bd); }
+.kit-stat.warn { border-top: 3px dashed var(--concern-bd); }
+.kit-stat.bad { border-top: 5px double var(--block-bd); }
+
+/* status marks: symbol + word + border style */
+.mark { display: inline-flex; align-items: center; gap: 5px; padding: 1px 8px; border: 1px solid var(--border); border-radius: 4px; background: var(--surface); color: var(--fg); font-size: 11px; font-weight: 600; line-height: 1.6; white-space: nowrap; }
+.mark::before { font-weight: 700; }
+.mark-verified, .mark-ok, .mark-pass { background: var(--pass-bg); border-color: var(--pass-bd); color: var(--pass-fg); }
+.mark-verified::before, .mark-ok::before, .mark-pass::before { content: "\2713"; }
+.mark-assumed, .mark-warn { background: var(--concern-bg); border: 1px dashed var(--concern-bd); color: var(--concern-fg); }
+.mark-assumed::before, .mark-warn::before { content: "~"; }
+.mark-accepted { background: var(--deferred-bg); border: 1px dashed var(--deferred-bd); color: var(--deferred-fg); }
+.mark-accepted::before { content: "!"; }
+.mark-unknown, .mark-bad, .mark-fail { background: var(--block-bg); border: 1px solid var(--block-bd); color: var(--block-fg); }
+.mark-unknown::before { content: "?"; }
+.mark-bad::before, .mark-fail::before { content: "\2715"; }
+.mark-critical { background: var(--chosen-bg); border-color: var(--chosen-bd); color: var(--chosen-fg); }
+.mark-na, .mark-skipped, .mark-draft { color: var(--fg-muted); border-style: dotted; }
+.mark-na::before, .mark-skipped::before { content: "\2013"; }
+
+/* tables: scroll inside their own box, first column stays */
+.kit-table { border: 1px solid var(--border); border-radius: 8px; background: var(--surface); margin-top: 0; }
+.kit-table:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.kit-table > table { border-collapse: separate; border-spacing: 0; font-size: 13px; line-height: 1.5; }
+.kit-table th, .kit-table td { border: 0; border-bottom: 1px solid var(--border); padding: 9px 12px; min-width: 7.5rem; }
+.kit-table tbody tr:last-child > * { border-bottom: 0; }
+.kit-table thead th { font-size: 12px; color: var(--fg-muted); vertical-align: bottom; }
+.kit-table tbody th { position: sticky; left: 0; z-index: 1; min-width: 11rem; max-width: 20rem; background: var(--surface); font-weight: 500; }
+.kit-table details > summary { font-weight: 500; color: var(--link); }
+
+.kit-figure .diagram { margin: 0; }
+.kit-figure .diagram-frame { border: 1px solid var(--border); border-radius: 10px; overflow: hidden; background: var(--surface); }
+.kit-figure + .kit-figure { margin-top: 16px; }
+
+/* numbered steps */
+.kit-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.kit-step { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 6px 16px; padding: 14px 18px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); scroll-margin-top: calc(var(--header-h, 0px) + 12px); }
+.kit-step-num { display: inline-grid; place-items: center; min-width: 30px; height: 26px; padding: 0 7px; border-radius: 999px; background: var(--surface-alt); font: 600 12px/1 var(--font-mono); }
+.kit-step-do { font-size: 15px; font-weight: 500; }
+.kit-step-time { text-align: right; font-size: 13px; }
+
+@media (max-width: 760px) {
+  .kit-hero h1 { font-size: 30px; }
+  .kit-lead { font-size: 18px; }
+  .kit-table tbody th { position: static; }
+  .kit-step { grid-template-columns: auto minmax(0, 1fr); }
+  .kit-step-time { grid-column: 2; text-align: left; }
+}
+@media print {
+  .kit-page .tab-section:not(.active) { display: flex; flex-direction: column; gap: 36px; }
+  .kit-page .nav { display: none; }
+  .kit-step, .kit-stat { break-inside: avoid; }
+}

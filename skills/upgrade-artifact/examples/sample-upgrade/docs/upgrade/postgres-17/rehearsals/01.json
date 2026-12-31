@@ -1,0 +1,46 @@
+{
+ "id": "R1",
+ "date": "2026-12-12",
+ "kind": "full",
+ "environment": "test copy of production",
+ "data": "Backup from the night before",
+ "differs_from_real": "No users are connected",
+ "steps": [
+  {
+   "step": "D1",
+   "result": "pass",
+   "seconds": 20,
+   "evidence": "maintenance page: 503",
+   "plan": "dabdecbad504"
+  },
+  {
+   "step": "D2",
+   "result": "pass",
+   "seconds": 190,
+   "evidence": "snapshot available",
+   "plan": "1bd9e32747da"
+  },
+  {
+   "step": "D3",
+   "result": "fail",
+   "seconds": 410,
+   "evidence": "ERROR: extension pg_trgm 1.6 must be updated",
+   "note": "Stopped on an old extension",
+   "plan": "980c1ef2e438"
+  },
+  {
+   "step": "D4",
+   "result": "skipped",
+   "note": "Not reached",
+   "plan": "316631d2f907"
+  }
+ ],
+ "problems": [
+  {
+   "what": "The old pg_trgm extension blocks the upgrade",
+   "status": "fixed",
+   "fix": "Update the extension before the upgrade, now step B3"
+  }
+ ],
+ "decision": "Fix the extension and run again"
+}

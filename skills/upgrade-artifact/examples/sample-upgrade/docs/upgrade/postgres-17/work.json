@@ -1,0 +1,206 @@
+{
+ "schema": "upgrade/1",
+ "tasks": [
+  {
+   "id": "T1",
+   "title": "Restore last night's backup to a test database",
+   "detail": "Proves the backup works and gives us a safe copy.",
+   "changes": [
+    "CH-1"
+   ],
+   "done_when": "Row counts match production",
+   "phase": "prepare",
+   "reach": "separate",
+   "do": [
+    {
+     "what": "Create an empty test database of the same size."
+    },
+    {
+     "what": "Restore last night's backup into it."
+    },
+    {
+     "what": "Compare the row count of every table."
+    }
+   ]
+  },
+  {
+   "id": "T2",
+   "title": "Update the export tool",
+   "detail": "Install pg_dump 17 and use two jobs.",
+   "changes": [
+    "CH-2"
+   ],
+   "needs": [
+    "T1"
+   ],
+   "done_when": "The export finishes on the test database",
+   "phase": "prepare",
+   "reach": "separate",
+   "do": [
+    {
+     "what": "Install pg_dump 17 next to the old version."
+    },
+    {
+     "what": "Set the export to use two jobs."
+    },
+    {
+     "what": "Run it against the test database."
+    }
+   ]
+  },
+  {
+   "id": "T3",
+   "title": "Add the failure message",
+   "detail": "Send a message when the job ends with an error.",
+   "changes": [
+    "CH-3"
+   ],
+   "needs": [
+    "T2"
+   ],
+   "done_when": "A forced failure sends a message",
+   "phase": "prepare",
+   "reach": "real",
+   "do": [
+    {
+     "what": "Add a message when the export ends with an error."
+    },
+    {
+     "what": "Force one failure and read the message."
+    }
+   ],
+   "go_back": "Remove the message step from the job."
+  },
+  {
+   "id": "T4",
+   "phase": "during",
+   "title": "Upgrade the database",
+   "detail": "Follow the deploy plan.",
+   "reach": "real",
+   "changes": [
+    "CH-1",
+    "CH-6"
+   ],
+   "needs": [
+    "T7"
+   ],
+   "do": [
+    {
+     "what": "Stop the API and take a snapshot."
+    },
+    {
+     "what": "Upgrade the database to version 17."
+    },
+    {
+     "what": "Start the API and run its tests."
+    }
+   ],
+   "done_when": "The API works on version 17, in under 15 minutes",
+   "go_back": "Follow the rollback steps in the deploy plan.",
+   "asks": "The app is offline while it runs."
+  },
+  {
+   "id": "T5",
+   "phase": "rehearse",
+   "title": "Upgrade a copy from start to end",
+   "detail": "Shows what breaks and how long it takes.",
+   "reach": "separate",
+   "changes": [
+    "CH-1"
+   ],
+   "needs": [
+    "T1",
+    "T2"
+   ],
+   "do": [
+    {
+     "what": "Follow every deploy step on the test database and time it."
+    }
+   ],
+   "done_when": "Every step passes in under 15 minutes"
+  },
+  {
+   "id": "T6",
+   "phase": "rehearse",
+   "title": "Go back to version 14",
+   "detail": "The way out if the real night goes wrong.",
+   "reach": "separate",
+   "changes": [
+    "CH-1"
+   ],
+   "needs": [
+    "T5"
+   ],
+   "do": [
+    {
+     "what": "Restore the snapshot and point the API at it."
+    }
+   ],
+   "done_when": "Version 14 is back with all rows"
+  },
+  {
+   "id": "T7",
+   "phase": "before",
+   "title": "Agree on the time and tell users",
+   "detail": "The app is offline for a few minutes.",
+   "reach": "real",
+   "changes": [
+    "CH-1"
+   ],
+   "needs": [
+    "T6"
+   ],
+   "do": [
+    {
+     "what": "Agree on a quiet hour."
+    },
+    {
+     "what": "Show a notice in the app."
+    }
+   ],
+   "done_when": "The notice shows in the app",
+   "go_back": "Take the notice down."
+  },
+  {
+   "id": "T8",
+   "phase": "after",
+   "title": "Measure the goals again",
+   "detail": "Shows whether the upgrade did what it was for.",
+   "reach": "real",
+   "changes": [
+    "CH-2",
+    "CH-6"
+   ],
+   "needs": [
+    "T4"
+   ],
+   "do": [
+    {
+     "what": "Run the weekly export by hand."
+    },
+    {
+     "what": "Put the new numbers next to the starting ones."
+    }
+   ],
+   "done_when": "All goals are measured again",
+   "go_back": "Nothing to undo: these are checks."
+  }
+ ],
+ "decisions": [
+  {
+   "title": "How to upgrade",
+   "chosen": "Upgrade in place with a snapshot",
+   "why": "Simple, and it fits in the 15 minutes.",
+   "rejected": [
+    {
+     "option": "Copy to a second database and switch",
+     "why_not": "Almost no downtime, but a lot more to build and check."
+    },
+    {
+     "option": "Export and import everything",
+     "why_not": "Takes over an hour for 31 GB."
+    }
+   ]
+  }
+ ]
+}

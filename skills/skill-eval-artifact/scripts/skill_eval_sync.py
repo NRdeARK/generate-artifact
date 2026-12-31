@@ -21,11 +21,11 @@ if sys.version_info < (3, 9):
 
 SKILL_DIR = Path(__file__).resolve().parent.parent  # resolve() first, so a symlinked skill still finds the real plugin
 TEMPLATES = SKILL_DIR / "templates"
-SHARED_DIR = SKILL_DIR.parent.parent / "shared"
+SHARED_DIR = SKILL_DIR.parent / "solution-artifact" / "shared"
 
 
 def _import_core():
-    """The plugin-root shared core, or None when shared/ is missing (main() then exits 2 with a clear message)."""
+    """The shared core, or None when shared/ is missing (main() then exits 2 with a clear message)."""
     if not (SHARED_DIR / "artifact_core.py").is_file():
         return None
     if str(SHARED_DIR) not in sys.path:
@@ -36,6 +36,7 @@ def _import_core():
 
 core = _import_core()
 if core is not None:
+    import timing
     from artifact_core import (DataError, Finding, DEFAULT_THEME, FONT_MODES, esc,  # noqa: F401
                                read_json, resolve_rel_path, source_hash, th_usable)
     _Renderer = core.Renderer
@@ -46,7 +47,7 @@ else:
     class _MissingCore:
         def __getattr__(self, name):
             raise DataError(f"shared/ is missing: expected {SHARED_DIR / 'artifact_core.py'}. "
-                            "Reinstall the generate-artifact plugin; shared/ must sit next to skills/.")
+                            "Reinstall the generate-artifact plugin; shared/ comes inside skills/solution-artifact/.")
 
     core, _Renderer = _MissingCore(), object
     DEFAULT_THEME, FONT_MODES = "anthropic", ("local", "google")
@@ -420,9 +421,9 @@ def fmt_num(stat, unit="", digits=1):
 
 
 class SkillEvalSite(_Renderer):
-    def __init__(self, data, th, root, theme=DEFAULT_THEME, fonts="local"):
+    def __init__(self, data, th, root, theme=DEFAULT_THEME, fonts="local", totals=None):
         super().__init__(template_dirs=(TEMPLATES,), theme=theme, fonts=fonts)
-        self.data, self.root = data, Path(root)
+        self.data, self.root, self.totals = data, Path(root), {} if totals is None else totals
         self.entries, self.th_text = entries_of(data), th
         self.arms = [a for a in _list(data.get("arms")) if isinstance(a, dict)]
         self.cases = [c for c in _list(data.get("evals")) if isinstance(c, dict)]
@@ -613,9 +614,9 @@ class SkillEvalSite(_Renderer):
         skill = _dict(self.data.get("skill"))
         content = self.fill(self.template("skill_eval.html"), side=self.side_links(), head=self.head_card(), results=self.results_card(), runs=self.runs_section(), notes=self.notes_card())
         name = _s(skill.get("name")) or "skill"
-        return self.standalone_page(title=f"{self.ui_en['se_page_title']}: {name}", heading=f"{self.ui_en['se_page_title']}: {name}",
-                                    subtitle=_s(self.data.get("generated_at")), content=content,
-                                    footer=self.ui("se_footer"))
+        return self.standalone_page(title=f"{self.ui_en['se_page_title']}: {name}", heading_html=f"{self.ui('se_page_title')}: {core.esc(name)}",
+                                    subtitle=_s(self.data.get("generated_at")), content=content + timing.section_line(self, self.totals, "page"),
+                                    footer=" &middot; ".join(x for x in (self.ui("se_footer"), timing.total_line(self, self.totals, ["page"])) if x))
 
 
 # --------------------------------------------------------------------------- commands
@@ -632,7 +633,7 @@ def cmd_render(args):
     src = Path(args.skill_eval)
     out = Path(args.output) if args.output else src.with_name(f"{src.stem}.html")
     th = load_th(src)
-    site = SkillEvalSite(data, th, src.resolve().parent, theme=args.theme, fonts=args.fonts)
+    site = SkillEvalSite(data, th, src.resolve().parent, theme=args.theme, fonts=args.fonts, totals=timing.page_totals(src))
     page = site.render()
     if args.dry_run:
         log.info("would write %s (%d bytes)", out, len(page.encode("utf-8")))
@@ -683,6 +684,7 @@ def main(argv=None):
     logging.basicConfig(level=logging.INFO, format="%(message)s", stream=sys.stderr)
     try:
         core.ensure()  # a missing shared/ is a DataError (exit 2), never a raw ImportError
+        core.use_utf8()
         args = build_parser().parse_args(argv)
         return args.handler(args)
     except DataError as exc:

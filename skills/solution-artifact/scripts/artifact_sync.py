@@ -28,12 +28,12 @@ if sys.version_info < (3, 9):
     sys.exit("artifact_sync needs Python 3.9 or newer. Run it with a newer interpreter.")
 
 SKILL_DIR = Path(__file__).resolve().parent.parent  # resolve() first, so a symlinked skill still finds the real plugin
-TEMPLATES = SKILL_DIR / "templates"  # solution-only templates; shared ones live in <plugin>/shared/templates
-SHARED_DIR = SKILL_DIR.parent.parent / "shared"
+TEMPLATES = SKILL_DIR / "templates"  # solution-only templates; shared ones live in shared/templates
+SHARED_DIR = SKILL_DIR / "shared"
 
 
 def _import_core():
-    """The plugin-root shared core, or None when shared/ is missing (main() then exits 2 with a clear message)."""
+    """The shared core, or None when shared/ is missing (main() then exits 2 with a clear message)."""
     if not (SHARED_DIR / "artifact_core.py").is_file():
         return None
     if str(SHARED_DIR) not in sys.path:
@@ -44,6 +44,7 @@ def _import_core():
 
 core = _import_core()
 if core is not None:
+    import timing
     from artifact_core import (DataError, Finding, SVG_TAGS, check_theme_refs, inline_fonts, load_theme, md_lite,  # noqa: F401
                                read_json, sanitize_svg, source_hash, th_usable, DEFAULT_THEME, FONT_MODES)
     _Renderer = core.Renderer
@@ -54,7 +55,7 @@ else:
     class _MissingCore:
         def __getattr__(self, name):
             raise DataError(f"shared/ is missing: expected {SHARED_DIR / 'artifact_core.py'}. "
-                            "Reinstall the generate-artifact plugin; shared/ must sit next to skills/.")
+                            "Reinstall the generate-artifact plugin; shared/ comes inside skills/solution-artifact/.")
 
     core, _Renderer = _MissingCore(), object
     DEFAULT_THEME, FONT_MODES = "anthropic", ("local", "google")
@@ -998,6 +999,7 @@ class Site(_Renderer):
     def __init__(self, project, print_mode=False, lang="en", theme=DEFAULT_THEME, fonts="local"):
         super().__init__(template_dirs=(TEMPLATES,), theme=theme, fonts=fonts, lang=lang)
         self.p = project
+        self.totals = timing.page_totals(project.root)
         self.print_mode = print_mode
         self.th_text = project.th
         try:
@@ -1155,7 +1157,8 @@ class Site(_Renderer):
 
     def updated(self):
         info = git_updated(self.p.root)
-        return esc(" · ".join(info)) if info else self.ui("footer.uncommitted")
+        total = timing.total_line(self, self.totals, self.present)
+        return (esc(" · ".join(info)) if info else self.ui("footer.uncommitted")) + (f" &middot; {total}" if total else "")
 
     def before_after(self, heading_key):
         """One before/after data-flow pair per overview level (L1, L2); the level buttons swap the pair."""
@@ -1372,7 +1375,7 @@ class Site(_Renderer):
     def content(self, tab):
         """(page_title, content_html) for one tab."""
         template = self.template(f"{tab}.html")  # registers the tab's parts before the build_* methods use them
-        content = self.fill(template, **getattr(self, f"build_{tab}")())
+        content = self.fill(template, **getattr(self, f"build_{tab}")()) + timing.section_line(self, self.totals, tab)
         return f"{self.p.name} · {self.ui_en[f'nav.{tab}']}", content
 
     def page(self):
@@ -1578,6 +1581,7 @@ def main(argv=None):
     logging.basicConfig(level=logging.INFO, format="%(message)s", stream=sys.stderr)
     try:
         core.ensure()  # a missing shared/ is a DataError (exit 2), never a raw ImportError
+        core.use_utf8()
         args = build_parser().parse_args(argv)
         return args.handler(args)
     except DataError as exc:

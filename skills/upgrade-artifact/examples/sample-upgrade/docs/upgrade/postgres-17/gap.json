@@ -1,0 +1,88 @@
+{
+ "schema": "upgrade/1",
+ "summary": "The engine and the export tool change. The API and the release routine stay as they are.",
+ "diagram_before": {
+  "src": "diagrams/before.svg",
+  "caption": "Today"
+ },
+ "diagram_after": {
+  "src": "diagrams/after.svg",
+  "caption": "After the upgrade"
+ },
+ "changes": [
+  {
+   "id": "CH-1",
+   "component": "CMP-DB",
+   "spec": "engine",
+   "change": "changed",
+   "after": "PostgreSQL 17",
+   "why": "Security fixes and faster large reads.",
+   "risk": "high",
+   "goals": [
+    "G1",
+    "G2"
+   ],
+   "links": [
+    "API-DB",
+    "EXPORT-DB"
+   ]
+  },
+  {
+   "id": "CH-2",
+   "component": "CMP-EXPORT",
+   "spec": "client",
+   "change": "changed",
+   "after": "pg_dump 17, two parallel jobs",
+   "why": "The old tool cannot read the new server.",
+   "risk": "medium",
+   "goals": [
+    "G3"
+   ],
+   "links": [
+    "EXPORT-DB"
+   ]
+  },
+  {
+   "id": "CH-3",
+   "component": "CMP-ALERT",
+   "name": "Failure message",
+   "change": "added",
+   "after": "A message when the weekly export fails",
+   "why": "Today nobody would notice a broken export.",
+   "risk": "low",
+   "goals": [
+    "G4"
+   ]
+  },
+  {
+   "id": "CH-4",
+   "component": "CMP-API",
+   "change": "kept",
+   "keeps_working_check": "The API test set passes against version 17",
+   "links": [
+    "API-DB"
+   ]
+  },
+  {
+   "id": "CH-5",
+   "component": "CMP-RELEASE",
+   "change": "kept",
+   "keeps_working_check": "The next normal release goes out as usual",
+   "links": [
+    "RELEASE-API"
+   ]
+  },
+  {
+   "id": "CH-6",
+   "component": "CMP-ROUTINE",
+   "name": "Upgrade routine",
+   "change": "added",
+   "after": "Written steps for upgrading and going back, both rehearsed",
+   "why": "No written routine exists, so the next upgrade would start from zero.",
+   "risk": "low",
+   "goals": [
+    "G5"
+   ]
+  }
+ ]
+}

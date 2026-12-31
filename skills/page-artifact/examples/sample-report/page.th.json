@@ -1,0 +1,75 @@
+{
+ "page": {
+  "source_hash": "8a1a344d2a87",
+  "text": {
+   "title": "ทำไมงาน export รายสัปดาห์ถึงช้าลง",
+   "subtitle": "ตารางประวัติโตขึ้น แต่งาน export ยังอ่านทั้งตารางทุกสัปดาห์"
+  }
+ },
+ "tab.findings": {
+  "source_hash": "62f3bf381a3a",
+  "text": {
+   "label": "สิ่งที่พบ"
+  }
+ },
+ "findings.0": {
+  "source_hash": "53222eca75e3",
+  "text": {
+   "items.0.label": "เวลา export ตอนนี้",
+   "items.1.label": "เวลา export เมื่อเดือนมกราคม",
+   "items.2.label": "ของแถวที่อ่านเคย export ไปแล้ว",
+   "source": "ข้อมูลสมมติสำหรับตัวอย่างนี้"
+  }
+ },
+ "findings.1": {
+  "source_hash": "420b3a95a59f",
+  "text": {
+   "title": "เกิดอะไรขึ้น",
+   "body": "งาน export คัดลอกประวัติสถานะทั้งหมดทุกวันอาทิตย์ ตารางโตขึ้นทุกเดือน งานจึงใช้เวลานานขึ้นเรื่อยๆ ตอนนี้ยังไม่มีอะไรพัง"
+  }
+ },
+ "findings.2": {
+  "source_hash": "ca58d1430e5c",
+  "text": {
+   "body": "ถ้าเป็นแบบนี้ต่อไป งานจะไปชนช่วงใช้งานหนักเช้าวันจันทร์ภายในเดือนมิถุนายน"
+  }
+ },
+ "tab.options": {
+  "source_hash": "a166f98faeab",
+  "text": {
+   "label": "ทางเลือก"
+  }
+ },
+ "options.0": {
+  "source_hash": "63576316db54",
+  "text": {
+   "title": "แก้ได้สามทาง",
+   "caption": "เทียบตามเรื่องที่ทีมให้ความสำคัญที่สุด",
+   "options.0.name": "export เฉพาะแถวใหม่",
+   "options.0.why": "แก้ที่ต้นเหตุและใช้แรงน้อย",
+   "options.1.name": "ใช้เครื่องใหญ่ขึ้น",
+   "options.1.why": "ยืดเวลาได้ แต่งานยังโตขึ้นเรื่อยๆ",
+   "options.2.name": "ปล่อยไว้",
+   "options.2.why": "จะไปชนช่วงใช้งานวันจันทร์",
+   "criteria.0.criterion": "เวลาต่อรอบ",
+   "criteria.0.values.0.text": "ไม่ถึง 1 นาที",
+   "criteria.0.values.1.text": "ประมาณ 6 นาที",
+   "criteria.0.values.2.text": "11 นาทีและเพิ่มขึ้น",
+   "criteria.1.criterion": "ค่าใช้จ่ายเพิ่ม",
+   "criteria.1.values.0": "ไม่มี",
+   "criteria.1.values.1": "ประมาณ 60 USD ต่อเดือน",
+   "criteria.1.values.2": "ไม่มี"
+  }
+ },
+ "options.1": {
+  "source_hash": "35a7f22b58ec",
+  "text": {
+   "title": "ขั้นตอนต่อไป",
+   "items.0.title": "จำแถวสุดท้ายที่ export",
+   "items.0.body": "บันทึกเลขไว้หลังจบแต่ละรอบ",
+   "items.1.title": "export ต่อจากแถวนั้น",
+   "items.1.body": "ลองบน staging ก่อน",
+   "items.2.title": "ดูผลสองวันอาทิตย์"
+  }
+ }
+}

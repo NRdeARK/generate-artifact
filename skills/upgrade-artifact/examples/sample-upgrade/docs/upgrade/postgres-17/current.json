@@ -1,0 +1,582 @@
+{
+ "schema": "upgrade/1",
+ "as_of": "2026-12-08",
+ "summary": "One PostgreSQL 14 database feeds the API and a weekly export. The export tool must move together with the database.",
+ "diagrams": [
+  {
+   "src": "diagrams/before.svg",
+   "caption": "What talks to the database today"
+  }
+ ],
+ "map": {
+  "CMP-RELEASE": [
+   0,
+   0
+  ],
+  "CMP-API": [
+   1,
+   0
+  ],
+  "CMP-DB": [
+   2,
+   0
+  ],
+  "CMP-EXPORT": [
+   2,
+   1
+  ]
+ },
+ "components": [
+  {
+   "id": "CMP-DB",
+   "name": "Projects database",
+   "kind": "database",
+   "role": "Stores every project, its status and the status history.",
+   "specs": [
+    {
+     "id": "engine",
+     "area": "version",
+     "name": "Engine version",
+     "value": "PostgreSQL 14.12",
+     "status": "verified",
+     "source": {
+      "type": "command",
+      "ref": "psql -c 'SHOW server_version'"
+     },
+     "checked": {
+      "at": "2026-12-08",
+      "evidence": "server_version\n----------------\n 14.12"
+     },
+     "critical": true,
+     "plain": "PostgreSQL 14."
+    },
+    {
+     "id": "size",
+     "area": "capacity",
+     "name": "Data size",
+     "value": "31 GB of 50 GB",
+     "status": "verified",
+     "source": {
+      "type": "command",
+      "ref": "psql -c \"SELECT pg_size_pretty(pg_database_size('projects'))\""
+     },
+     "checked": {
+      "at": "2026-12-08",
+      "evidence": "31 GB"
+     },
+     "critical": true,
+     "plain": "31 GB, on a disk of 50 GB."
+    },
+    {
+     "id": "class",
+     "area": "config",
+     "name": "Instance class",
+     "value": "db.t4g.medium",
+     "status": "verified",
+     "source": {
+      "type": "file",
+      "ref": "infra/db.tf:4"
+     },
+     "checked": {
+      "at": "2026-12-08",
+      "evidence": "instance_class          = \"db.t4g.medium\""
+     }
+    },
+    {
+     "id": "extensions",
+     "area": "interfaces",
+     "name": "Extensions in use",
+     "value": "pg_trgm 1.6, pgcrypto 1.3",
+     "status": "verified",
+     "source": {
+      "type": "command",
+      "ref": "psql -c '\\dx'"
+     },
+     "checked": {
+      "at": "2026-12-08",
+      "evidence": "pg_trgm  | 1.6\npgcrypto | 1.3"
+     },
+     "critical": true,
+     "plain": "Two. Both must exist on the new version too."
+    },
+    {
+     "id": "tables",
+     "area": "data",
+     "name": "Largest table",
+     "value": "status_history, 42M rows",
+     "status": "verified",
+     "source": {
+      "type": "command",
+      "ref": "psql -c 'SELECT reltuples FROM pg_class ...'"
+     },
+     "checked": {
+      "at": "2026-12-08",
+      "evidence": "status_history | 42013880"
+     }
+    },
+    {
+     "id": "network",
+     "area": "access",
+     "name": "Reachable from",
+     "value": "private network only",
+     "status": "verified",
+     "source": {
+      "type": "file",
+      "ref": "infra/db.tf:7"
+     },
+     "checked": {
+      "at": "2026-12-08",
+      "evidence": "publicly_accessible     = false"
+     }
+    },
+    {
+     "id": "backup",
+     "area": "operations",
+     "name": "Automatic backups",
+     "value": "daily, kept 7 days",
+     "status": "verified",
+     "source": {
+      "type": "console",
+      "ref": "RDS > projects > Maintenance & backups"
+     },
+     "checked": {
+      "at": "2026-12-08",
+      "evidence": "Backup retention period: 7 days"
+     },
+     "critical": true,
+     "plain": "Every day, kept for 7 days."
+    },
+    {
+     "id": "price",
+     "area": "cost",
+     "name": "Monthly cost",
+     "value": "about 60 USD",
+     "status": "assumed",
+     "source": {
+      "type": "doc",
+      "ref": "budget sheet, November"
+     },
+     "to_find_out": "Read last month's bill in the billing console"
+    }
+   ],
+   "depends_on": [],
+   "issues": [
+    {
+     "what": "No restore has been tested since August."
+    }
+   ]
+  },
+  {
+   "id": "CMP-API",
+   "name": "Status API",
+   "kind": "service",
+   "role": "The only service that writes to the database.",
+   "specs": [
+    {
+     "id": "driver",
+     "area": "version",
+     "name": "Database driver",
+     "value": "psycopg2 2.9.9",
+     "status": "verified",
+     "source": {
+      "type": "file",
+      "ref": "api/requirements.txt:2"
+     },
+     "checked": {
+      "at": "2026-12-08",
+      "evidence": "psycopg2==2.9.9"
+     },
+     "critical": true,
+     "plain": "psycopg2 2.9.9, which talks to the database."
+    },
+    {
+     "id": "pool",
+     "area": "config",
+     "name": "Connection pool",
+     "value": "2 to 20 connections",
+     "status": "verified",
+     "source": {
+      "type": "file",
+      "ref": "api/src/db.py:5"
+     },
+     "checked": {
+      "at": "2026-12-08",
+      "evidence": "ThreadedConnectionPool(2, 20,"
+     }
+    },
+    {
+     "id": "load",
+     "area": "capacity",
+     "name": "Busiest hour",
+     "value": "about 40 requests/s",
+     "status": "verified",
+     "source": {
+      "type": "console",
+      "ref": "Monitoring > API > last 30 days"
+     },
+     "checked": {
+      "at": "2026-12-08",
+      "evidence": "max 41.7 req/s, Mon 09:00"
+     }
+    },
+    {
+     "id": "dburl",
+     "area": "access",
+     "name": "Database login",
+     "value": "DATABASE_URL from the secret store",
+     "status": "verified",
+     "source": {
+      "type": "file",
+      "ref": "api/src/db.py:5"
+     },
+     "checked": {
+      "at": "2026-12-08",
+      "evidence": "os.environ[\"DATABASE_URL\"]"
+     }
+    },
+    {
+     "id": "retry",
+     "area": "operations",
+     "name": "What happens when the database drops the connection",
+     "status": "unknown",
+     "critical": true,
+     "to_find_out": "Restart the staging database while sending requests",
+     "accepted": {
+      "by": "PM",
+      "at": "2026-12-09",
+      "reason": "The API is restarted during the upgrade anyway, so this cannot block it."
+     }
+    },
+    {
+     "id": "endpoint",
+     "area": "interfaces",
+     "name": "Public endpoints",
+     "value": "GET /projects, POST /status",
+     "status": "verified",
+     "source": {
+      "type": "command",
+      "ref": "curl staging/openapi.json"
+     },
+     "checked": {
+      "at": "2026-12-08",
+      "evidence": "/projects: get\n/status: post"
+     }
+    }
+   ],
+   "not_applicable": [
+    {
+     "area": "data",
+     "reason": "It keeps nothing itself."
+    },
+    {
+     "area": "cost",
+     "reason": "Runs on a shared server that this upgrade does not change."
+    }
+   ],
+   "depends_on": [
+    {
+     "id": "API-DB",
+     "to": "CMP-DB",
+     "flow": "SQL reads and writes",
+     "label": "SQL READ + WRITE",
+     "carries": [
+      {
+       "name": "GET /projects",
+       "detail": "Reads the project list and the latest status of each"
+      },
+      {
+       "name": "POST /status",
+       "detail": "Adds one row to status_history"
+      },
+      {
+       "name": "Connections",
+       "detail": "Between 2 and 20 kept open"
+      }
+     ],
+     "trigger": "On every request, about 40 a second at the busiest",
+     "relies_on": "DATABASE_URL from the secret store, and psycopg2 2.9.9 being able to log in",
+     "if_it_fails": "Both endpoints return errors. Whether the API reconnects by itself is still unknown (see its facts).",
+     "status": "verified",
+     "source": {
+      "type": "command",
+      "ref": "curl staging/openapi.json; read api/src/db.py"
+     },
+     "checked": {
+      "at": "2026-12-08",
+      "evidence": "/projects: get\n/status: post\nThreadedConnectionPool(2, 20, os.environ[\"DATABASE_URL\"])"
+     },
+     "critical": true,
+     "short": "reads + writes"
+    }
+   ]
+  },
+  {
+   "id": "CMP-EXPORT",
+   "name": "Weekly export",
+   "kind": "app",
+   "role": "Copies the status history to a file every Sunday.",
+   "specs": [
+    {
+     "id": "client",
+     "area": "version",
+     "name": "pg_dump version",
+     "value": "14.12",
+     "status": "verified",
+     "source": {
+      "type": "command",
+      "ref": "pg_dump --version"
+     },
+     "checked": {
+      "at": "2026-12-08",
+      "evidence": "pg_dump (PostgreSQL) 14.12"
+     },
+     "critical": true,
+     "plain": "Version 14. It must not be older than the server."
+    },
+    {
+     "id": "schedule",
+     "area": "config",
+     "name": "Schedule",
+     "value": "Sunday 02:00",
+     "status": "verified",
+     "source": {
+      "type": "command",
+      "ref": "crontab -l"
+     },
+     "checked": {
+      "at": "2026-12-08",
+      "evidence": "0 2 * * 0 python weekly_export.py"
+     }
+    },
+    {
+     "id": "duration",
+     "area": "capacity",
+     "name": "Time per run",
+     "value": "11 min",
+     "status": "verified",
+     "source": {
+      "type": "command",
+      "ref": "grep duration export.log | tail -4"
+     },
+     "checked": {
+      "at": "2026-12-08",
+      "evidence": "duration=11m02s\nduration=10m47s\nduration=10m31s\nduration=10m05s"
+     }
+    },
+    {
+     "id": "scope",
+     "area": "data",
+     "name": "What it reads",
+     "value": "status_history",
+     "status": "verified",
+     "source": {
+      "type": "file",
+      "ref": "jobs/weekly_export.py:3"
+     },
+     "checked": {
+      "at": "2026-12-08",
+      "evidence": "--table=status_history"
+     }
+    },
+    {
+     "id": "alert",
+     "area": "operations",
+     "name": "Who hears about a failure",
+     "value": "nobody",
+     "status": "assumed",
+     "source": {
+      "type": "person",
+      "ref": "Lead developer"
+     },
+     "to_find_out": "Make a staging run fail and see if a message arrives",
+     "plain": "Nobody."
+    }
+   ],
+   "not_applicable": [
+    {
+     "area": "interfaces",
+     "reason": "Nothing calls it."
+    },
+    {
+     "area": "access",
+     "reason": "Uses the same login as the API."
+    },
+    {
+     "area": "cost",
+     "reason": "Runs on the API server."
+    }
+   ],
+   "depends_on": [
+    {
+     "id": "EXPORT-DB",
+     "to": "CMP-DB",
+     "flow": "Full read of the history table",
+     "label": "WEEKLY READ",
+     "carries": [
+      {
+       "name": "status_history",
+       "detail": "The whole table, written to /tmp/export.sql"
+      }
+     ],
+     "trigger": "Sunday 02:00, for about 11 minutes",
+     "relies_on": "A pg_dump at least as new as the server",
+     "if_it_fails": "No file is written that week, and nobody is told",
+     "status": "verified",
+     "source": {
+      "type": "file",
+      "ref": "jobs/weekly_export.py:3"
+     },
+     "checked": {
+      "at": "2026-12-08",
+      "evidence": "subprocess.run([\"pg_dump\", \"--table=status_history\", \"--file=/tmp/export.sql\"], check=True)"
+     },
+     "critical": true,
+     "short": "weekly read"
+    }
+   ],
+   "issues": [
+    {
+     "what": "An older pg_dump refuses to read a newer server."
+    }
+   ]
+  },
+  {
+   "id": "CMP-RELEASE",
+   "name": "Release routine",
+   "kind": "process",
+   "role": "How changes reach production.",
+   "specs": [
+    {
+     "id": "window",
+     "area": "operations",
+     "name": "Quiet time",
+     "value": "Saturday 22:00 to 24:00",
+     "status": "verified",
+     "source": {
+      "type": "console",
+      "ref": "Monitoring > API > traffic by hour"
+     },
+     "checked": {
+      "at": "2026-12-08",
+      "evidence": "Sat 22:00 avg 0.3 req/s"
+     }
+    },
+    {
+     "id": "who",
+     "area": "access",
+     "name": "Who can change production",
+     "value": "2 people",
+     "status": "verified",
+     "source": {
+      "type": "console",
+      "ref": "IAM > group prod-admin"
+     },
+     "checked": {
+      "at": "2026-12-08",
+      "evidence": "Members: 2"
+     }
+    }
+   ],
+   "not_applicable": [
+    {
+     "area": "cost",
+     "reason": "No extra cost."
+    }
+   ],
+   "depends_on": [
+    {
+     "id": "RELEASE-API",
+     "to": "CMP-API",
+     "flow": "Deploys and restarts it",
+     "label": "DEPLOYS",
+     "carries": [
+      {
+       "name": "New API version",
+       "detail": "The code and the packages in api/requirements.txt"
+      },
+      {
+       "name": "Restart",
+       "detail": "Closes every database connection and opens new ones"
+      }
+     ],
+     "trigger": "When one of the two people with access releases",
+     "relies_on": "Membership of the prod-admin group",
+     "if_it_fails": "The version already running keeps serving",
+     "status": "assumed",
+     "source": {
+      "type": "person",
+      "ref": "Lead developer"
+     },
+     "to_find_out": "Watch one release on staging and note each step.",
+     "short": "deploys"
+    }
+   ]
+  }
+ ],
+ "surroundings": [
+  {
+   "area": "architecture",
+   "finding": "One database, one writer, one weekly reader.",
+   "components": [
+    "CMP-DB",
+    "CMP-API",
+    "CMP-EXPORT"
+   ]
+  },
+  {
+   "area": "data",
+   "finding": "31 GB, mostly status history.",
+   "components": [
+    "CMP-DB"
+   ]
+  },
+  {
+   "area": "integrations",
+   "finding": "Looked in the network rules: nothing outside connects.",
+   "components": []
+  },
+  {
+   "area": "infrastructure",
+   "finding": "The version is set in infra/db.tf.",
+   "components": [
+    "CMP-DB"
+   ]
+  },
+  {
+   "area": "tooling",
+   "finding": "pg_dump is pinned to version 14.",
+   "components": [
+    "CMP-EXPORT"
+   ]
+  },
+  {
+   "area": "security",
+   "finding": "Private network, login kept in the secret store.",
+   "components": [
+    "CMP-DB",
+    "CMP-API"
+   ]
+  },
+  {
+   "area": "process",
+   "finding": "No written upgrade routine exists.",
+   "components": [
+    "CMP-RELEASE"
+   ]
+  },
+  {
+   "area": "people",
+   "finding": "Two people can change production; one is needed.",
+   "components": [
+    "CMP-RELEASE"
+   ]
+  },
+  {
+   "area": "cost",
+   "finding": "Same instance size, so no change is expected.",
+   "components": [
+    "CMP-DB"
+   ]
+  }
+ ]
+}

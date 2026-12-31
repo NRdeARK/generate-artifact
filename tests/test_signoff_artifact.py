@@ -650,8 +650,8 @@ class I18nTests(TmpCase):
         self.assertEqual(run("validate", str(path))[0], 2)
 
     def test_so_keys_exist_in_both_catalogs(self):
-        en = json.loads((REPO / "shared" / "i18n" / "en.json").read_text(encoding="utf-8"))
-        th = json.loads((REPO / "shared" / "i18n" / "th.json").read_text(encoding="utf-8"))
+        en = json.loads((REPO / "skills" / "solution-artifact" / "shared" / "i18n" / "en.json").read_text(encoding="utf-8"))
+        th = json.loads((REPO / "skills" / "solution-artifact" / "shared" / "i18n" / "th.json").read_text(encoding="utf-8"))
         so_en = {k for k in en if k.startswith("so_")}
         self.assertTrue(so_en)
         self.assertEqual(so_en, {k for k in th if k.startswith("so_")})
@@ -670,7 +670,7 @@ class I18nTests(TmpCase):
 class SharedMissingTests(TmpCase):
     def test_missing_shared_exits_2(self):
         plugin = self.tmp / "plugin"
-        shutil.copytree(SKILL, plugin / "skills" / "signoff-artifact")  # no shared/ next to skills/
+        shutil.copytree(SKILL, plugin / "skills" / "signoff-artifact")  # no solution-artifact, so no shared/
         import subprocess
         done = subprocess.run([sys.executable, str(plugin / "skills" / "signoff-artifact" / "scripts" / "signoff_sync.py"), "validate", str(FIXTURE)],
                               capture_output=True, text=True, encoding="utf-8")

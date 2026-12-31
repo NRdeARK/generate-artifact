@@ -1,0 +1,46 @@
+{
+ "id": "R2",
+ "date": "2026-12-15",
+ "kind": "full",
+ "environment": "test copy of production",
+ "data": "Backup from the night before",
+ "differs_from_real": "No users are connected",
+ "steps": [
+  {
+   "step": "D1",
+   "result": "pass",
+   "seconds": 15,
+   "evidence": "maintenance page: 503",
+   "plan": "dabdecbad504"
+  },
+  {
+   "step": "D2",
+   "result": "pass",
+   "seconds": 185,
+   "evidence": "snapshot available",
+   "plan": "1bd9e32747da"
+  },
+  {
+   "step": "D3",
+   "result": "pass",
+   "seconds": 365,
+   "evidence": "server_version 17.2",
+   "plan": "980c1ef2e438"
+  },
+  {
+   "step": "D4",
+   "result": "pass",
+   "seconds": 70,
+   "evidence": "212 passed",
+   "plan": "316631d2f907"
+  },
+  {
+   "step": "A3",
+   "result": "pass",
+   "seconds": 318,
+   "evidence": "duration=5m18s",
+   "plan": "0bd82effd661"
+  }
+ ],
+ "decision": "Good to go once going back has been practised"
+}

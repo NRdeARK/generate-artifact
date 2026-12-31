@@ -1,0 +1,95 @@
+/* Upgrade page: only what the shared kit does not already have. */
+.up-round { display: flex; flex-direction: column; gap: 12px; padding: 20px; scroll-margin-top: calc(var(--header-h, 0px) + 12px); }
+.up-round.planned { border-style: dashed; }
+.up-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px 28px; margin: 0; font-size: 13px; }
+.up-facts dt { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--fg-muted); }
+.up-facts dd { margin: 2px 0 0; }
+.up-ready .mark { font-size: 15px; padding: 5px 14px; }
+.up-no-return { text-align: center; padding: 6px; border-block: 3px double var(--block-bd); color: var(--block-fg); font-size: 13px; font-weight: 600; }
+.up-levels { margin: 6px 0 0; padding-left: 18px; }
+.up-coverage th, .up-coverage td { min-width: 0; padding-block: 6px; }
+.up-coverage tbody th { min-width: 0; }
+.up-skipped { color: var(--fg-muted); }
+.up-moved { font-size: 12px; font-weight: 400; }
+.up-route { margin: 4px 0 0; font-size: 13px; }
+.up-rows { margin: 14px 0; max-width: 820px; font-size: 15px; line-height: 1.6; }
+.up-rows > div { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 4px 16px; padding: 8px 0; border-top: 1px solid var(--border); }
+.up-rows dt { font-weight: 600; }
+.up-rows dd { margin: 0; }
+.up-rows ul { margin: 0; padding: 0; list-style: none; }
+.up-rows .up-risk dt { color: var(--block-bd); }
+@media (max-width: 560px) { .up-rows > div { grid-template-columns: 1fr; } }
+.up-legend { display: flex; flex-wrap: wrap; gap: 6px 20px; margin: 0 0 14px; padding: 0; list-style: none; font-size: 13px; }
+.up-legend li { display: flex; align-items: center; gap: 6px; }
+.up-sign { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; font-size: 12px; font-weight: 700; line-height: 1; color: var(--surface); }
+.up-sign.bad { background: var(--block-bd); }
+.up-sign.unsure { background: var(--open-bd); }
+.up-sign.fine { background: var(--pass-bd); }
+.up-said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.up-map-scroll { overflow-x: auto; padding: 14px 0 12px; } /* scrolls only without scripts; with them the map is scaled to fit */
+.up-explore.on .up-map-scroll { overflow: visible; }
+.up-map { position: relative; margin: 0 auto; }
+.up-map svg { position: absolute; inset: 0; }
+.up-map svg g { cursor: pointer; }
+.up-wire { fill: none; stroke: var(--fg-muted); stroke-width: 1.5; marker-end: url(#up-arrow); }
+.up-wire-hit { fill: none; stroke: transparent; stroke-width: 18; }
+.up-head { fill: var(--fg-muted); }
+.up-head-on { fill: var(--new-bd); }
+.up-map g.on .up-wire { stroke: var(--new-bd); stroke-width: 3; marker-end: url(#up-arrow-on); }
+.up-node, .up-tag { position: absolute; font: inherit; color: var(--fg); cursor: pointer; text-align: center; line-height: 1.3; }
+.up-node { padding: 4px 10px; border: 1.5px solid var(--fg-muted); border-radius: 6px; background: var(--surface); font-size: var(--node-size, 15px); font-weight: 600; }
+.up-tag { transform: translate(-50%, -50%); padding: 4px 9px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); font-size: var(--tag-size, 13px); white-space: nowrap; }
+.up-map .bad { border-color: var(--block-bd); background: var(--block-bg); color: var(--block-fg); }
+.up-map .unsure { border-color: var(--open-bd); background: var(--open-bg); color: var(--open-fg); }
+.up-map .up-node.fine { border-color: var(--pass-bd); background: var(--pass-bg); color: var(--pass-fg); }
+.up-map .up-sign { position: absolute; top: -10px; right: -10px; width: 20px; height: 20px; color: var(--surface); }
+.up-map .up-sign.bad { background: var(--block-bd); }
+.up-map .up-sign.unsure { background: var(--open-bd); }
+.up-map .up-sign.fine { background: var(--pass-bd); }
+.up-map .up-sign.bad ~ .up-sign { right: 14px; }
+.up-map .up-tag .up-sign { position: static; width: 16px; height: 16px; margin-right: 5px; font-size: 11px; }
+/* too small for words on the arrows: they shrink to dots, and the panel says the rest */
+.up-map.small .up-node { padding: 2px; line-height: 1.1; }
+.up-map.small .up-tag { display: grid; place-items: center; width: 60px; height: 60px; padding: 0; border: 0; background: none; }
+.up-map.small .up-tag::before { content: ""; grid-area: 1 / 1; width: 30px; height: 30px; border: 3px solid var(--fg-muted); border-radius: 50%; background: var(--surface); }
+.up-map.small .up-tag.unsure::before { border-color: var(--open-bd); background: var(--open-bg); }
+.up-map.small .up-tag[aria-pressed="true"]::before { border-color: var(--new-bd); background: var(--new-bd); }
+.up-map.small .up-tag .up-words { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.up-map.small .up-sign { width: 28px; height: 28px; top: -22px; right: -10px; font-size: 20px; }
+.up-map.small .up-sign.bad ~ .up-sign { right: 22px; }
+.up-map.small .up-tag .up-sign { grid-area: 1 / 1; z-index: 1; margin: 0; background: none; color: var(--open-fg); }
+.up-map.small .up-tag[aria-pressed="true"] .up-sign { color: var(--surface); }
+.up-node:hover, .up-tag:hover { border-color: var(--new-bd); }
+/* picked: a blue ring, so the colour of its state stays visible */
+.up-node[aria-pressed="true"], .up-map:not(.small) .up-tag[aria-pressed="true"] { border-color: var(--new-bd); box-shadow: 0 0 0 3px var(--new-bd); }
+.up-node:focus-visible, .up-tag:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
+.up-panel { padding: 20px 24px; scroll-margin-top: calc(var(--header-h, 0px) + 12px); }
+.up-panel + .up-panel { margin-top: 12px; }
+.up-panel h3 { font-size: 20px; font-weight: 600; }
+.up-panel > details { font-size: 13px; }
+.up-role { margin: 4px 0 0; font-size: 15px; color: var(--fg-muted); }
+.up-panels .up-rows > div { grid-template-columns: 200px minmax(0, 1fr); }
+@media screen { .up-explore.on .up-panel:not(.on) { display: none; } }
+@media print { .up-map-scroll { display: none; } }
+@media (max-width: 560px) { .up-panels .up-rows > div { grid-template-columns: 1fr; } }
+.up-phase { margin-top: 12px; }
+.up-side-last { margin-top: 12px; }
+.up-steps { gap: 20px; }
+.up-step { padding: 20px 24px; }
+.up-step, .up-steps .kit-section { scroll-margin-top: calc(var(--header-h, 0px) + 12px); }
+.up-step header { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.up-step h3 { font-size: 20px; font-weight: 600; }
+.up-step h4 { margin: 16px 0 4px; font-size: 15px; font-weight: 600; }
+.up-phase-head:not(:first-child) { margin-top: 28px; }
+.up-phase-head h2 { font-size: 26px; }
+.up-subphase { font-size: 15px; font-weight: 600; }
+h3.up-subphase { margin: 4px 0 -8px; font-size: 18px; }
+.side .up-subphase { margin: 6px 0 0 6px; font-size: 12px; color: var(--fg-muted); }
+.up-step ol { margin: 0; padding-left: 22px; max-width: 760px; font-size: 15px; line-height: 1.6; }
+.up-step li { margin: 4px 0; }
+.up-step .up-rows > div { grid-template-columns: 130px minmax(0, 1fr); }
+.up-number { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--fg); color: var(--surface); font-weight: 700; }
+.pill.up-separate { background: var(--pass-bg); color: var(--pass-fg); }
+.pill.up-real { background: var(--open-bg); color: var(--open-fg); }
+.pill.up-ask { background: var(--block-bg); color: var(--block-fg); }
+@media (max-width: 560px) { .up-step .up-rows > div { grid-template-columns: 1fr; } }

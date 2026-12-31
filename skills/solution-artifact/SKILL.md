@@ -14,17 +14,18 @@ Script: `scripts/artifact_sync.py` (path relative to this file; `validate`, `ren
 |---|---|
 | What / why / constraints for a project, or "intent" | **Intent flow** (section 4) |
 | Design after an approved intent: use cases, decisions, concepts, flows, components | **Solution flow** (section 5) |
-| A one-off page not tied to a project | The selected adapter's generic publish (`adapters/`) |
+| Reaching a goal on something that exists (upgrade, migration, cheaper, faster) | The `upgrade-artifact` skill |
+| A one-off page, report, comparison or dashboard | The `page-artifact` skill |
 
 If unclear, ask which one. Never draft a solution before the intent is approved.
 
 ## 2. Where data lives
-`docs/artifact/` in the project repo (fallback: `<workspace>/projects/<name>/artifact/`, with its own `git init`): `intent.md`, `registry.json`, `usecases.json`, `decisions.json`, `concepts.json`, `i18n/th.json`, `diagrams/*.svg`, `artifacts.json`, `progress.json`.
+`docs/artifact/` in the project repo (fallback: `<workspace>/projects/<name>/artifact/`, with its own `git init`): `intent.md`, `registry.json`, `usecases.json`, `decisions.json`, `concepts.json`, `i18n/th.json`, `diagrams/*.svg`, `artifacts.json`, `progress.json`, `timing.json`.
 Field shapes: copy `examples/sample-project/docs/artifact/`. English is the source; Thai is keyed by ID with a source hash.
 
 ## 3. Run modes
 **Step mode is the default (step-by-step).** Stages, in order: Intent, Tab 1 use cases, Tab 2 decisions, Tab 3 concepts, Tab 4 UC details, Tab 5 components. Per stage run the stage loop (section 6), reply with the URL and a short summary, then **STOP and wait for the user's approval in chat**. Never start the next stage without it.
-**On approval:** add the stage to `progress.json` `approved`, commit that file alone (`approve tab2`). No render, no publish. Skip a stage only when the user says so; record it in `skipped`.
+**On approval:** add the stage to `progress.json` `approved`, stop the clock (section 6), commit those two files alone (`approve tab2`). No render, no publish. Skip a stage only when the user says so; record it in `skipped`.
 **Auto mode** only when the user explicitly asks to run without pausing ("auto mode", "just do it", "run all stages"); a bare "automation" or "auto-scaling" in a brief does not count. It runs the same stage loop for every stage (each is a checkpoint: validate, commit, render, publish), records each stage in `approved` and sets `"mode": "auto"`. Thai is part of every stage, as in step mode.
 **Switching:** "stop" or "step by step" during auto: finish the current stage, set `"mode": "step"`, wait. "auto" during step: set `"mode": "auto"`, continue from the next stage.
 There is no other mode (no review mode). **Never amend or rewrite commits.**
@@ -46,6 +47,7 @@ Build only the tabs the work needs (one stage each, in the order above). A tab w
 - Layout facts the renderer already handles (do not re-implement): sticky auto-hiding top bar, phone-first flipped tables with a Flip/Cards toggle, `.table-wrap` scroll boxes, EN/TH toggle. `tests/browser/cdp_check.mjs` checks 390px and 360px.
 
 ## 6. Stage loop (one stage, one publish)
+0. **Time:** `timing.py start <dir> <stage>` (the script is `shared/timing.py` from this file; call it by its full path) (`intent`, `tab1`..`tab5`) before working on the stage, `wait` right before you stop for approval, `stop` when it is approved (`start` again if changes are asked for). It writes `timing.json`; commit it with the approval. Never edit times by hand; a stage nobody timed shows "no data".
 1. Pick the adapter (selection order in `adapters/README.md`: `artifacts.json` `"adapter"`, then a detected hosting adapter, then `local`); it decides the font mode.
 2. Edit the stage's English data file.
 3. **Thai:** `python scripts/artifact_sync.py i18n-diff <dir>` lists new/stale strings as JSON; hand only those to a fast, cheap translator sub-agent (model per Runtime notes) that updates `i18n/th.json` as `{key: {"source_hash": <from diff>, "text": {path: thai}}}` (IDs, component names, code, paths stay English).

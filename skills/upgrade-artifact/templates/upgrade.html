@@ -1,0 +1,75 @@
+<!--part:up_explore-->
+<div class="up-explore" data-start="{{start}}">
+  <ul class="up-legend">
+    <li><span class="up-sign bad" aria-hidden="true">!</span>{{ui:up_state_bad}}</li>
+    <li><span class="up-sign unsure" aria-hidden="true">?</span>{{ui:up_state_unsure}}</li>
+    <li><span class="up-sign fine" aria-hidden="true">&#10003;</span>{{ui:up_state_fine}}</li>
+  </ul>
+  <div class="up-map-scroll"><div class="up-map" style="width:{{width}}px;height:{{height}}px">
+    <svg width="{{width}}" height="{{height}}" aria-hidden="true"><defs>
+      <marker id="up-arrow" markerWidth="9" markerHeight="8" refX="8" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path class="up-head" d="M0 0 L9 4 L0 8 Z"/></marker>
+      <marker id="up-arrow-on" markerWidth="11" markerHeight="10" refX="9" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path class="up-head-on" d="M0 0 L11 5 L0 10 Z"/></marker>
+    </defs>{{wires}}</svg>
+    {{buttons}}
+  </div></div>
+  <div class="up-panels" aria-live="polite">{{panels}}</div>
+</div>
+<!--/part-->
+<!--part:up_component-->
+<article class="card up-panel" id="c-{{id}}">
+  <h3>{{name}}</h3>
+  <p class="up-role">{{role}}</p>
+  <dl class="up-rows">{{facts}}</dl>
+  <details><summary>{{ui:up_all_facts}}</summary>{{table}}{{waived}}</details>
+</article>
+<!--/part-->
+<!--part:up_work-->
+<div class="split">
+  <aside class="side"><span class="lbl">{{ui:up_tasks}}</span>{{side}}</aside>
+  <div class="main-col up-steps">{{blocks}}</div>
+</div>
+<!--/part-->
+<!--part:up_task_link-->
+<a href="#t-{{id}}"><strong>{{number}}</strong> {{title}}<span class="side-sub">{{sub}}</span></a>
+<!--/part-->
+<!--part:up_task-->
+<article class="card up-step" id="t-{{id}}">
+  <header><span class="up-number" aria-hidden="true">{{number}}</span><h3>{{title}}</h3>{{tags}}</header>
+  <p class="up-role">{{detail}}</p>
+  <h4>{{todo}}</h4>
+  <ol>{{do}}</ol>
+  <dl class="up-rows">{{rows}}</dl>
+</article>
+<!--/part-->
+<!--part:up_decision-->
+<article class="card"><h3>{{title}}</h3><p><span class="badge chosen">{{ui:up_chosen}}</span> <strong>{{chosen}}</strong></p><p>{{why}}</p><span class="lbl">{{ui:up_not_chosen}}</span><ul>{{rejected}}</ul></article>
+<!--/part-->
+<!--part:up_round-->
+<article class="card up-round" id="r-{{id}}">
+  <header class="row-between"><h3>{{id}} &middot; {{kind}}</h3><span>{{status}} {{date}}</span></header>
+  <dl class="up-facts">
+    <div><dt>{{ui:up_r_goal}}</dt><dd>{{goal}}</dd></div><div><dt>{{ui:up_r_pass_when}}</dt><dd>{{pass_when}}</dd></div>
+    <div><dt>{{ui:up_r_env}}</dt><dd>{{environment}}</dd></div><div><dt>{{ui:up_r_data}}</dt><dd>{{data}}</dd></div>
+    <div><dt>{{ui:up_r_differs}}</dt><dd>{{differs}}</dd></div><div><dt>{{ui:up_r_decision}}</dt><dd>{{decision}}</dd></div>
+  </dl>
+  {{table}}
+  {{problems}}
+</article>
+<!--/part-->
+<!--part:up_round_planned-->
+<article class="card up-round planned" id="r-{{id}}">
+  <header class="row-between"><h3>{{id}} &middot; {{kind}}</h3>{{status}}</header>
+  <dl class="up-facts"><div><dt>{{ui:up_r_goal}}</dt><dd>{{goal}}</dd></div><div><dt>{{ui:up_r_pass_when}}</dt><dd>{{pass_when}}</dd></div><div><dt>{{ui:up_r_env}}</dt><dd>{{environment}}</dd></div></dl>
+</article>
+<!--/part-->
+<!--part:up_step-->
+<li class="kit-step" id="{{id}}"><span class="kit-step-num">{{num}}</span><div><div class="kit-step-do">{{do}}</div><div>{{tags}}</div>{{command}}<p><strong>{{ui:up_check}}:</strong> {{check}}</p>{{note}}</div><div class="kit-step-time">{{time}}</div></li>
+<!--/part-->
+<!--part:up_link-->
+<article class="card up-panel" id="l-{{id}}">
+  <h3>{{flow}} {{status}}</h3>
+  <p class="up-route">{{name}} {{label}}</p>
+  <dl class="up-rows">{{rows}}</dl>
+  {{proof}}
+</article>
+<!--/part-->

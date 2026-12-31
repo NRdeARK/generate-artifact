@@ -424,6 +424,54 @@
     };
   }
 
+  /* ---- clickable map: a box or an arrow shows its own panel under the map; a link to a panel picks it first ---- */
+  function initExplore() {
+    if (document.body.classList.contains("print")) return;
+    document.querySelectorAll(".up-explore").forEach(function (root) {
+      var panels = Array.prototype.slice.call(root.querySelectorAll(".up-panel"));
+      var map = root.querySelector(".up-map-scroll");
+      function pick(id) {
+        if (!panels.some(function (p) { return p.id === id; })) return null;
+        panels.forEach(function (p) { p.classList.toggle("on", p.id === id); });
+        root.querySelectorAll("[data-show]").forEach(function (el) {
+          var on = el.dataset.show === id;
+          el.classList.toggle("on", on);
+          if (el.tagName === "BUTTON") el.setAttribute("aria-pressed", String(on));
+        });
+        return document.getElementById(id);
+      }
+      /* the whole map always fits the width; its text grows as the map shrinks so it stays readable */
+      var plan = root.querySelector(".up-map"), full = parseFloat(plan.style.width);
+      function fit() {
+        if (!map.clientWidth) return; /* its tab is closed */
+        var scale = Math.min(1.2, Math.floor(map.clientWidth / (full + 12) * 1000) / 1000);
+        plan.style.zoom = scale;
+        plan.classList.toggle("small", scale < 0.66);
+        plan.style.setProperty("--node-size", Math.min(25, Math.max(15, 11.5 / scale)) + "px");
+        plan.style.setProperty("--tag-size", Math.min(16, Math.max(13, 10.5 / scale)) + "px");
+      }
+      /* keep the map in view when a link elsewhere on the page leads to a panel */
+      function pickLinked(hash) {
+        var panel = pick(decodeURIComponent(hash.slice(1)));
+        if (!panel) return;
+        fit();
+        var header = document.querySelector(".top");
+        panel.style.scrollMarginTop = map.offsetHeight + (header ? header.offsetHeight : 0) + 12 + "px";
+      }
+      root.classList.add("on");
+      pick(root.dataset.start);
+      pickLinked(location.hash);
+      if (window.ResizeObserver) new ResizeObserver(fit).observe(map); else window.addEventListener("resize", fit); /* also fires when its tab opens */
+      window.addEventListener("hashchange", function () { pickLinked(location.hash); });
+      document.addEventListener("click", function (e) {
+        var link = e.target.closest('a[href^="#"]');
+        if (link) { pickLinked(link.getAttribute("href")); return; }
+        var spot = e.target.closest("[data-show]");
+        if (spot && root.contains(spot)) pick(spot.dataset.show);
+      });
+    });
+  }
+
   /* ---- one page, several tabs: #intent, #tab1..#tab5 pick the section; any other #id opens the tab that holds it ---- */
   function initTabs(track) {
     var sections = Array.prototype.slice.call(document.querySelectorAll(".tab-section"));
@@ -486,6 +534,7 @@
     var savedView = null;
     try { savedView = localStorage.getItem(TABLE_VIEW_KEY); } catch (err) { /* default */ }
     setTableView(savedView === "cards" ? "cards" : "flip", false);
+    initExplore();
     initTabs(initSideIndex());
     if (document.body.classList.contains("print")) expandAllFragments();
   }

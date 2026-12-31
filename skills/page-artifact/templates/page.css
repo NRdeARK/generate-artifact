@@ -1,0 +1,11 @@
+/* General page: only what the shared kit does not already have. */
+.pg-bars { list-style: none; margin: 0; padding: 18px 20px; display: flex; flex-direction: column; gap: 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+.pg-bars li { display: grid; grid-template-columns: minmax(8rem, 14rem) minmax(0, 1fr) minmax(5rem, auto); align-items: center; gap: 14px; font-size: 13px; }
+.pg-bar-track { display: block; height: 14px; border-left: 1px solid var(--unchanged-bd); }
+.pg-bar { display: block; height: 100%; min-width: 1px; background: var(--new-bd); border-radius: 0 4px 4px 0; }
+.pg-bar-value { font-variant-numeric: tabular-nums; font-weight: 600; text-align: right; }
+@media (max-width: 760px) {
+  .pg-bars li { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; }
+  .pg-bar-track { grid-row: 2; grid-column: 1 / -1; }
+}
+@media print { .pg-bar { print-color-adjust: exact; -webkit-print-color-adjust: exact; } }

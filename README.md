@@ -15,7 +15,7 @@ It ships five skills that share one look:
 | `signoff-artifact` | dev-flow sign-off |
 | `skill-eval-artifact` | dev-flow skill-eval results |
 
-Each page shows how long each section took, split into work and waiting for approval (`shared/timing.py` records the clock; nothing is estimated). It ships HTML templates, a swappable theme (Anthropic by default), EN/TH i18n and a stdlib-only Python script that validates traceability, renders the single page and exports a combined PDF. Publishing goes through a swappable adapter (`claude-ai` for private claude.ai hosting, or `local`); the script never touches the network.
+Each page shows how long each section took, split into work and waiting for approval (`shared/timing.py` records the clock; nothing is estimated; `timing.py hide` leaves the times off a page). It ships HTML templates, a swappable theme (Anthropic by default), EN/TH i18n and a stdlib-only Python script that validates traceability, renders the single page and exports a combined PDF. Publishing goes through a swappable adapter (`claude-ai` for private claude.ai hosting, or `local`); the script never touches the network.
 
 ## What changed in 0.4.0
 

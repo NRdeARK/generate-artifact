@@ -37,7 +37,7 @@ KINDS = ("report", "plan", "comparison", "dashboard")
 TONES = ("info", "good", "warn", "bad")
 STEP_STATES = ("done", "doing", "todo")
 CELL_STATES = ("ok", "warn", "bad")
-TEXT_KEYS = {"title", "subtitle", "label", "body", "text", "caption", "source", "columns", "rows", "tag", "criterion", "values", "name", "why"}
+TEXT_KEYS = {"title", "subtitle", "label", "body", "text", "caption", "source", "columns", "rows", "tag", "criterion", "values", "name", "why", "unit"}
 
 
 # --------------------------------------------------------------------------- data
@@ -231,7 +231,7 @@ class PageSite(kit.TabbedSite):
 
     def block_bars(self, key, block):
         """One series, so one hue and no legend. Every bar carries its value, so the list is also the table view."""
-        top, unit = max(item["value"] for item in block["items"]) or 1, f' {esc(block["unit"])}' if block.get("unit") else ""
+        top, unit = max(item["value"] for item in block["items"]) or 1, f' {self.tx(key, "unit")}' if block.get("unit") else ""
         rows = "".join(f'<li><span class="pg-bar-label">{self.tx(key, f"items.{i}.label")}</span><span class="pg-bar-track" aria-hidden="true"><span class="pg-bar" style="width:{item["value"] / top * 100:.2f}%"></span></span>'
                        f'<span class="pg-bar-value">{item["value"]:,}{unit}</span></li>' for i, item in enumerate(block["items"]))
         return self.caption(key) + f'<ul class="pg-bars">{rows}</ul>'
@@ -269,7 +269,7 @@ class PageSite(kit.TabbedSite):
                 self.lead(f"pg_kind_{self.data['kind']}", self.tx(f"tab.{tab['id']}", "label"))
             tabs.append((tab["id"], self.tx(f"tab.{tab['id']}", "label"), hero + "".join(self.block(tab, i, b) for i, b in enumerate(tab["blocks"]))))
         css = (SKILL_DIR / "templates" / "page.css").read_text(encoding="utf-8")
-        return self.page(title=self.data["title"], nav_label="Page tabs", tabs=tabs, page_css=css, footer=self.ui(f"pg_kind_{self.data['kind']}"))
+        return self.page(title=self.data["title"], brand=self.tx("page", "title"), nav_label="Page tabs", tabs=tabs, page_css=css, footer=self.ui(f"pg_kind_{self.data['kind']}"))
 
 
 # --------------------------------------------------------------------------- commands
@@ -304,7 +304,7 @@ def cmd_render(args):
         log.error("FAIL   not rendered: fix the errors first.")
         report("render", False)
         return 1
-    totals = timing.summarize(timing.load(path))
+    totals = timing.page_totals(path)
     page = PageSite(data, th, path.parent, totals, theme=args.theme, fonts=args.fonts).render()
     target = Path(args.output) if args.output else path.parent / "build" / f"{path.stem}.html"
     if not args.dry_run:

@@ -56,6 +56,18 @@ class TimingTests(TmpCase):
         self.assertIn("idle session", timing.section_line(renderer, totals, "a"))
         self.assertNotIn("idle session", timing.section_line(renderer, totals, "b"))
 
+    def test_hide_leaves_the_times_off_and_keeps_recording(self):
+        self.rec("start", "a", 0)
+        shown, renderer = timing.page_totals(self.tmp), core.Renderer()
+        self.assertIn("time-line", timing.section_line(renderer, shown, "a"))
+        self.assertEqual(quiet(timing.main, "hide", str(self.tmp))[0], 0)
+        self.rec("stop", "a", 9)
+        hidden = timing.page_totals(self.tmp)
+        self.assertEqual((timing.section_line(renderer, hidden, "a"), timing.total_line(renderer, hidden)), ("", ""))
+        self.assertEqual(hidden["a"]["work"], 9 * 60)
+        self.assertEqual(quiet(timing.main, "unhide", str(self.tmp))[0], 0)
+        self.assertIn("9 min", timing.section_line(renderer, timing.page_totals(self.tmp), "a"))
+
     def test_start_closes_the_other_section(self):
         self.rec("start", "a", 0)
         self.rec("start", "b", 5)
@@ -512,6 +524,14 @@ class PageTests(TmpCase):
             data["tabs"][0]["blocks"] = [block]
             with self.subTest(block=block):
                 self.assertTrue(self.codes(data))
+
+    def test_title_and_unit_follow_the_language(self):
+        data = self.load("sample-dashboard")
+        data["tabs"][0]["blocks"][1]["unit"] = "pages"
+        key = f"{data['tabs'][0]['id']}.1"
+        html = ps.PageSite(data, {"page": {"text": {"title": "ชื่อไทย"}}, key: {"text": {"unit": "หน้า"}}}, self.tmp).render()
+        self.assertRegex(html, r'class="project"><span data-l="en">[^<]+</span><span data-l="th">ชื่อไทย</span>')
+        self.assertIn('<span data-l="en">pages</span><span data-l="th">หน้า</span>', html)
 
     def test_all_zero_bars_render(self):
         data = self.load("sample-dashboard")

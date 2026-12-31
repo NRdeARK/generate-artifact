@@ -55,7 +55,8 @@
        "value": 9
       }
      ],
-     "source": "Sample data made up for this example"
+     "source": "Sample data made up for this example",
+     "unit": "updates"
     },
     {
      "type": "table",

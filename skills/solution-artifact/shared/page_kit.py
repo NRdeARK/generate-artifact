@@ -209,8 +209,8 @@ class TabbedSite(core.Renderer):
         return "".join(self.figure(item, key, f"{base}.{i}.caption") for i, item in enumerate(items or []))
 
     # --- page
-    def page(self, *, title, nav_label, tabs, page_css="", footer=""):
-        """tabs = [(id, label_html, content_html | None)]. None shows the tab disabled, never hidden."""
+    def page(self, *, title, nav_label, tabs, page_css="", footer="", brand=""):
+        """title is the plain browser-tab title; brand is its two-language HTML for the top bar. tabs = [(id, label_html, content_html | None)]. None shows the tab disabled, never hidden."""
         nav, sections, first = [], [], True
         for number, (ident, label, content) in enumerate(tabs, 1):
             if content is None:
@@ -223,5 +223,5 @@ class TabbedSite(core.Renderer):
         updated = git_updated(self.root)
         foot = " &middot; ".join(x for x in (footer, f'{self.ui("footer.updated")} {esc(updated)}' if updated else "", timing.total_line(self, self.totals, len(sections))) if x)
         kit_css = (core.TEMPLATES / "kit.css").read_text(encoding="utf-8")
-        return self.fill(self.template("_tabs.html"), lang=self.lang, title=esc(title), project=esc(title), nav_label=esc(nav_label, quote=True), nav="".join(nav) if len(tabs) > 1 else "",
+        return self.fill(self.template("_tabs.html"), lang=self.lang, title=esc(title), project=brand or esc(title), nav_label=esc(nav_label, quote=True), nav="".join(nav) if len(tabs) > 1 else "",
                          content="".join(sections), footer=foot, theme_css=self.theme_css, base_css=self.base_css, page_css=kit_css + page_css, base_js=self.base_js, **labels)

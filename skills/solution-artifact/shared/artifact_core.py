@@ -384,10 +384,10 @@ class Renderer:
     def base_js(self):
         return (TEMPLATES / "base.js").read_text(encoding="utf-8")
 
-    def standalone_page(self, *, title, heading, content, subtitle="", links="", footer=""):
+    def standalone_page(self, *, title, content, heading="", heading_html="", subtitle="", links="", footer=""):
         """A single standalone page (no tab bar): clean header with the EN/TH toggle, optional links, content, footer.
-        title/heading/subtitle are plain text (escaped here); links, content and footer are trusted HTML."""
-        return self.fill(self.template("_standalone.html"), lang=self.lang, title=esc(title), heading=esc(heading),
+        title/heading/subtitle are plain text (escaped here); heading_html (two languages), links, content and footer are trusted HTML."""
+        return self.fill(self.template("_standalone.html"), lang=self.lang, title=esc(title), heading=heading_html or esc(heading),
                          subtitle=esc(subtitle), links=links, content=content, footer=footer,
                          theme_css=self.theme_css, base_css=self.base_css, base_js=self.base_js)
 

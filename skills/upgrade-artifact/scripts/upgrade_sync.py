@@ -740,7 +740,7 @@ def spec_state(spec):
 
 class UpgradeSite(kit.TabbedSite):
     def __init__(self, project, **kwargs):
-        totals = timing.summarize(timing.load(project.root))
+        totals = timing.page_totals(project.root)
         super().__init__(project.root, build_entries(project), project.th, totals, template_dirs=(SKILL_DIR / "templates",), **kwargs)
         self.p = project
 
@@ -1124,7 +1124,7 @@ class UpgradeSite(kit.TabbedSite):
         self.template("upgrade.html")  # registers the parts
         tabs = [(tab, self.ui(f"up_tab_{tab}"), getattr(self, f"tab_{tab}")() if self.p.has(tab) else None) for tab in TABS]
         css = (SKILL_DIR / "templates" / "upgrade.css").read_text(encoding="utf-8")
-        return self.page(title=self.p.title, nav_label="Upgrade tabs", tabs=tabs, page_css=css, footer=self.ui("up_footer"))
+        return self.page(title=self.p.title, brand=self.tx("goal", "title"), nav_label="Upgrade tabs", tabs=tabs, page_css=css, footer=self.ui("up_footer"))
 
 
 # --------------------------------------------------------------------------- commands

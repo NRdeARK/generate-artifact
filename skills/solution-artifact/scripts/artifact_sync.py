@@ -999,7 +999,7 @@ class Site(_Renderer):
     def __init__(self, project, print_mode=False, lang="en", theme=DEFAULT_THEME, fonts="local"):
         super().__init__(template_dirs=(TEMPLATES,), theme=theme, fonts=fonts, lang=lang)
         self.p = project
-        self.totals = timing.summarize(timing.load(project.root))
+        self.totals = timing.page_totals(project.root)
         self.print_mode = print_mode
         self.th_text = project.th
         try:

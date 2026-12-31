@@ -614,7 +614,7 @@ class SkillEvalSite(_Renderer):
         skill = _dict(self.data.get("skill"))
         content = self.fill(self.template("skill_eval.html"), side=self.side_links(), head=self.head_card(), results=self.results_card(), runs=self.runs_section(), notes=self.notes_card())
         name = _s(skill.get("name")) or "skill"
-        return self.standalone_page(title=f"{self.ui_en['se_page_title']}: {name}", heading=f"{self.ui_en['se_page_title']}: {name}",
+        return self.standalone_page(title=f"{self.ui_en['se_page_title']}: {name}", heading_html=f"{self.ui('se_page_title')}: {core.esc(name)}",
                                     subtitle=_s(self.data.get("generated_at")), content=content + timing.section_line(self, self.totals, "page"),
                                     footer=" &middot; ".join(x for x in (self.ui("se_footer"), timing.total_line(self, self.totals, 1)) if x))
 
@@ -633,7 +633,7 @@ def cmd_render(args):
     src = Path(args.skill_eval)
     out = Path(args.output) if args.output else src.with_name(f"{src.stem}.html")
     th = load_th(src)
-    site = SkillEvalSite(data, th, src.resolve().parent, theme=args.theme, fonts=args.fonts, totals=timing.summarize(timing.load(src)))
+    site = SkillEvalSite(data, th, src.resolve().parent, theme=args.theme, fonts=args.fonts, totals=timing.page_totals(src))
     page = site.render()
     if args.dry_run:
         log.info("would write %s (%d bytes)", out, len(page.encode("utf-8")))

@@ -745,7 +745,7 @@ class Signoff(_Renderer):
         }
         tabs = "".join(self.part("tab_section", tab=tab, active=" active" if tab == "overview" else "", content=html + timing.section_line(self, self.totals, tab)) for tab, html in sections.items())
         labels = {f"label_{k}": core.esc(self.ui_plain(f"viewer.{k}"), quote=True) for k in ("zoom_in", "zoom_out", "fit", "close", "sync_zoom", "sync_pan", "layout", "layout_side", "layout_stack")}
-        return self.fill(self.template("_page.html"), lang=self.lang, title=core.esc(f'{work["title"]} - sign-off'), project=core.esc(work["title"]), nav=self.nav(),
+        return self.fill(self.template("_page.html"), lang=self.lang, title=core.esc(f'{work["title"]} - sign-off'), project=self.tx("work", "title"), nav=self.nav(),
                          content=tabs, footer=" &middot; ".join(x for x in (self.ui("so_footer"), timing.total_line(self, self.totals, 2)) if x), theme_css=self.theme_css, base_css=self.base_css, base_js=self.base_js,
                          page_css=(TEMPLATES / "signoff.css").read_text(encoding="utf-8"), page_js=(TEMPLATES / "signoff.js").read_text(encoding="utf-8"), **labels)
 
@@ -801,7 +801,7 @@ def cmd_render(args):
     target = Path(args.output) if args.output else path.with_suffix(".html")
     th, _ = load_th(path)
     try:
-        site = Signoff(data, path.resolve().parent, target.resolve().parent, th=th, totals=timing.summarize(timing.load(path)), theme=args.theme, fonts=args.fonts)
+        site = Signoff(data, path.resolve().parent, target.resolve().parent, th=th, totals=timing.page_totals(path), theme=args.theme, fonts=args.fonts)
         page = site.page()
     except (KeyError, ValueError, TypeError, AttributeError) as exc:  # DataError (a bad theme) propagates to main(): exit 2
         log.error("FAIL   %s: %s", target, exc)

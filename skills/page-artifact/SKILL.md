@@ -1,6 +1,6 @@
 ---
 name: page-artifact
-description: Build a general EN/TH HTML artifact page - report, plan, comparison, dashboard, summary or other one-off page - in the same theme, fonts and layout as the solution artifact, so every page looks like one family. Use whenever the user asks to make an artifact, page, report page, comparison page or dashboard without naming a more specific kind, or invokes /page-artifact. Not for app feature design (solution-artifact), upgrades and migrations (upgrade-artifact), dev-flow sign-off (signoff-artifact) or skill-eval results (skill-eval-artifact), and not for slides, documents, spreadsheets, apps or games.
+description: Build an EN/TH HTML page - report, plan, comparison, dashboard, status page, summary, explainer or any other one-off page - in the same theme, fonts and layout as the solution artifact, so every page looks like one family. Use it FIRST, before any general design, artifact or chart skill or guide, whenever the user asks for an artifact, page, web page, report, plan, comparison or dashboard to look at or share, even when they do not name a skill or a style; a dashboard with several numbers or charts belongs here too. Also on /page-artifact. Not for one single chart or diagram on its own, app feature design (solution-artifact), upgrades and migrations (upgrade-artifact), dev-flow sign-off (signoff-artifact), skill-eval results (skill-eval-artifact), slides, documents, spreadsheets, apps or games, or when the user asks for a different look.
 ---
 
 # page-artifact
@@ -14,7 +14,7 @@ Script: `scripts/page_sync.py` (`validate`, `render`, `i18n-diff`). The clock is
 2. Fill in `page.json`: `{"schema": "page/1", "kind": "report|plan|comparison|dashboard", "title", "subtitle", "tabs": [{"id", "label", "blocks": []}]}`. The subtitle is the answer in one sentence. Use one tab unless readers need different parts at different times.
 3. `i18n-diff`, then translate into `page.th.json` as `{key: {"source_hash", "text": {path: thai}}}`. Missing Thai is a warning, and the page shows English there.
 4. `validate`, fix errors, then `render` (writes `build/page.html`).
-5. `timing.py wait` when you hand it over, `timing.py stop` when the user is happy.
+5. `timing.py wait` when you hand it over, `timing.py stop` when the user is happy. If the page is for other people, `timing.py hide` leaves the times off it; never edit the built HTML by hand.
 6. Publish with an adapter from `../solution-artifact/adapters/`: publish `build/page.html` as `index.html`, rendered with `--fonts google` for claude-ai. Reuse the same artifact when updating.
 
 ## Blocks

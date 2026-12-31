@@ -17,7 +17,7 @@ Stages, in order: `goal`, `current`, `gap`, `work`, `rehearsal`, `deploy`. One a
 
 1. `timing.py start <dir> <stage>` before any work on it, reading included.
 2. Investigate, then write the stage's English data file. A goal that is not an amount uses a `state` or `level` measure (`upgrade.md`), never a made-up number. Diagrams come from the `diagram-design` skill; never hand-draw a placeholder.
-3. `i18n-diff`, translate only what it lists into `i18n/th.json`.
+3. `i18n-diff`, translate only what it lists into `i18n/th.json`. Write the Thai the way a colleague would say it out loud, not word for word: each title must make sense on its own to someone who has not read the rest.
 4. `validate`. Fix every ERROR by finding out the answer, never by inventing one. Tell the user about warnings you leave.
 5. Commit the stage data, `render`, publish with an adapter from `../solution-artifact/adapters/` (use its publish steps with this skill's `render`; `--fonts google` for claude-ai) and record it in `artifacts.json`.
 6. `timing.py wait <dir> <stage>`. Reply with the link and a short summary, then stop.

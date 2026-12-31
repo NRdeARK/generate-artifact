@@ -12,7 +12,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 UPGRADE = REPO / "skills" / "upgrade-artifact"
 PAGE = REPO / "skills" / "page-artifact"
-for folder in (REPO / "shared", UPGRADE / "scripts", PAGE / "scripts"):
+for folder in (REPO / "skills" / "solution-artifact" / "shared", UPGRADE / "scripts", PAGE / "scripts"):
     sys.path.insert(0, str(folder))
 
 import artifact_core as core  # noqa: E402
@@ -522,11 +522,11 @@ class PageTests(TmpCase):
 
 class SharedLookTests(unittest.TestCase):
     def test_no_hard_coded_colours(self):
-        for path in (REPO / "shared/templates/kit.css", UPGRADE / "templates/upgrade.css", PAGE / "templates/page.css"):
+        for path in (REPO / "skills/solution-artifact/shared/templates/kit.css", UPGRADE / "templates/upgrade.css", PAGE / "templates/page.css"):
             self.assertEqual(re.findall(r"#[0-9a-fA-F]{3,8}\b|rgba?\(", path.read_text(encoding="utf-8")), [], path.name)
 
     def test_ui_strings_exist_in_both_languages(self):
-        en, th = (json.loads((REPO / "shared/i18n" / f"{lang}.json").read_text(encoding="utf-8")) for lang in ("en", "th"))
+        en, th = (json.loads((REPO / "skills/solution-artifact/shared/i18n" / f"{lang}.json").read_text(encoding="utf-8")) for lang in ("en", "th"))
         self.assertEqual(set(en), set(th))
         needed = [f"up_area_{a}" for a in up.SPEC_AREAS] + [f"up_sweep_{a}" for a in up.SWEEP_AREAS] + [f"up_kind_{k}" for k in up.SYSTEM_KINDS + up.HUMAN_KINDS] + \
             [f"up_run_{k}" for k in up.RUN_KINDS] + [f"up_risk_{r}" for r in up.RISKS] + [f"up_src_{s}" for s in up.SOURCES] + [f"up_after_{k}" for k in up.AFTER_KINDS] + [f"pg_kind_{k}" for k in ps.KINDS]

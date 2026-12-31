@@ -16,7 +16,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 SKILL = REPO / "skills" / "solution-artifact"
-SHARED = REPO / "shared"  # plugin-root core: artifact_core.py, themes/, i18n/, shared templates
+SHARED = REPO / "skills" / "solution-artifact" / "shared"  # core: artifact_core.py, themes/, i18n/, shared templates
 FIXTURE = SKILL / "examples" / "sample-project" / "docs" / "artifact"
 sys.path.insert(0, str(SKILL / "scripts"))
 
@@ -2589,7 +2589,7 @@ class TemplateHygieneTests(unittest.TestCase):
         self.assertEqual(claude_mp["plugins"][0]["source"], "./")
 
 
-# --------------------------------------------------------------------------- shared/ core (plugin root)
+# --------------------------------------------------------------------------- shared/ core
 
 sys.path.insert(0, str(SHARED))
 import artifact_core as core  # noqa: E402
@@ -2760,7 +2760,7 @@ class SharedMissingTests(unittest.TestCase):
         tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, tmp, True)
         plugin = tmp / "plugin"
-        shutil.copytree(SKILL, plugin / "skills" / "solution-artifact", ignore=shutil.ignore_patterns("examples"))
+        shutil.copytree(SKILL, plugin / "skills" / "solution-artifact", ignore=shutil.ignore_patterns("examples", "shared"))
         done = subprocess.run([sys.executable, str(plugin / "skills" / "solution-artifact" / "scripts" / "artifact_sync.py"), "validate", str(FIXTURE)],
                               capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(done.returncode, 2, done.stderr)
@@ -2773,8 +2773,7 @@ class SharedMissingTests(unittest.TestCase):
         self.addCleanup(shutil.rmtree, tmp, True)
         plugin = tmp / "plugin"
         shutil.copytree(SKILL, plugin / "skills" / "solution-artifact", ignore=shutil.ignore_patterns("examples"))
-        shutil.copytree(SHARED, plugin / "shared")
-        (plugin / "shared" / "i18n" / "th.json").unlink()
+        (plugin / "skills" / "solution-artifact" / "shared" / "i18n" / "th.json").unlink()
         done = subprocess.run([sys.executable, str(plugin / "skills" / "solution-artifact" / "scripts" / "artifact_sync.py"), "validate", str(FIXTURE)],
                               capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(done.returncode, 2, done.stderr)

@@ -20,9 +20,9 @@ if sys.version_info < (3, 9):
     sys.exit("page_sync needs Python 3.9 or newer. Run it with a newer interpreter.")
 
 SKILL_DIR = Path(__file__).resolve().parent.parent
-SHARED_DIR = SKILL_DIR.parent.parent / "shared"
+SHARED_DIR = SKILL_DIR.parent / "solution-artifact" / "shared"
 if not (SHARED_DIR / "page_kit.py").is_file():
-    sys.stderr.write(f"shared/ is missing: expected {SHARED_DIR / 'page_kit.py'}. Reinstall the generate-artifact plugin; shared/ must sit next to skills/.\n")
+    sys.stderr.write(f"shared/ is missing: expected {SHARED_DIR / 'page_kit.py'}. Reinstall the generate-artifact plugin; shared/ comes inside skills/solution-artifact/.\n")
     sys.exit(2)
 sys.path.insert(0, str(SHARED_DIR))
 import artifact_core as core  # noqa: E402

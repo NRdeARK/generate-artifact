@@ -546,8 +546,8 @@ class I18nTests(unittest.TestCase):
         self.assertIn('data-l="th">Prove the update keeps', page)
 
     def test_every_se_key_exists_in_both_catalogs_and_is_used(self):
-        en = json.loads((REPO / "shared" / "i18n" / "en.json").read_text(encoding="utf-8"))
-        th = json.loads((REPO / "shared" / "i18n" / "th.json").read_text(encoding="utf-8"))
+        en = json.loads((REPO / "skills" / "solution-artifact" / "shared" / "i18n" / "en.json").read_text(encoding="utf-8"))
+        th = json.loads((REPO / "skills" / "solution-artifact" / "shared" / "i18n" / "th.json").read_text(encoding="utf-8"))
         se_en = {k for k in en if k.startswith("se_")}
         self.assertEqual(se_en, {k for k in th if k.startswith("se_")})
         sources = SCRIPT.read_text(encoding="utf-8") + (SKILL / "templates" / "skill_eval.html").read_text(encoding="utf-8")

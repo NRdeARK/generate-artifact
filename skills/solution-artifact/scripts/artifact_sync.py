@@ -28,12 +28,12 @@ if sys.version_info < (3, 9):
     sys.exit("artifact_sync needs Python 3.9 or newer. Run it with a newer interpreter.")
 
 SKILL_DIR = Path(__file__).resolve().parent.parent  # resolve() first, so a symlinked skill still finds the real plugin
-TEMPLATES = SKILL_DIR / "templates"  # solution-only templates; shared ones live in <plugin>/shared/templates
-SHARED_DIR = SKILL_DIR.parent.parent / "shared"
+TEMPLATES = SKILL_DIR / "templates"  # solution-only templates; shared ones live in shared/templates
+SHARED_DIR = SKILL_DIR / "shared"
 
 
 def _import_core():
-    """The plugin-root shared core, or None when shared/ is missing (main() then exits 2 with a clear message)."""
+    """The shared core, or None when shared/ is missing (main() then exits 2 with a clear message)."""
     if not (SHARED_DIR / "artifact_core.py").is_file():
         return None
     if str(SHARED_DIR) not in sys.path:
@@ -55,7 +55,7 @@ else:
     class _MissingCore:
         def __getattr__(self, name):
             raise DataError(f"shared/ is missing: expected {SHARED_DIR / 'artifact_core.py'}. "
-                            "Reinstall the generate-artifact plugin; shared/ must sit next to skills/.")
+                            "Reinstall the generate-artifact plugin; shared/ comes inside skills/solution-artifact/.")
 
     core, _Renderer = _MissingCore(), object
     DEFAULT_THEME, FONT_MODES = "anthropic", ("local", "google")

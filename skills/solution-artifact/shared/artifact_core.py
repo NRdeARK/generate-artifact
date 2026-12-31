@@ -1,4 +1,4 @@
-"""artifact_core: the plugin-root core shared by every generate-artifact skill.
+"""artifact_core: the core shared by every generate-artifact skill.
 
 Stdlib only. Holds what the solution, sign-off and skill-eval skills all need: JSON loading, findings,
 link/path/SVG safety, theme loading, EN/TH helpers, translation diff, responsive table sets and the
@@ -37,9 +37,9 @@ class DataError(Exception):
 
 
 def locate_shared(script_file):
-    """The plugin-root `shared/` folder for a skill script: <plugin>/skills/<skill>/scripts/<file> -> <plugin>/shared.
+    """The `shared/` folder for a skill script: skills/<skill>/scripts/<file> -> skills/solution-artifact/shared.
     Resolves symlinks first, so a skill symlinked into ~/.codex/skills still finds the real plugin. None if absent."""
-    shared = Path(script_file).resolve().parent.parent.parent.parent / "shared"
+    shared = Path(script_file).resolve().parent.parent.parent / "solution-artifact" / "shared"
     return shared if (shared / "artifact_core.py").is_file() else None
 
 
@@ -48,7 +48,7 @@ def ensure():
     missing = [rel for rel in REQUIRED_ASSETS if not (SHARED_DIR / rel).is_file()]
     if missing:
         raise DataError(f"shared assets missing under {SHARED_DIR}: {', '.join(missing)}. "
-                        "Reinstall the generate-artifact plugin; shared/ must sit next to skills/.")
+                        "Reinstall the generate-artifact plugin; shared/ comes inside skills/solution-artifact/.")
 
 
 # --------------------------------------------------------------------------- data

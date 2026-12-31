@@ -9,7 +9,7 @@ Turns the `skill-eval.json` that `dev-flow`'s `skill-eval.py` writes into a sing
 
 ## Commands
 
-Run from the plugin root (`shared/` must sit next to `skills/`; symlink the skill or keep the plugin layout).
+Run from the plugin root (it needs the `solution-artifact` skill next to it, which holds `shared/`).
 
 ```sh
 python skills/skill-eval-artifact/scripts/skill_eval_sync.py validate  <skill-eval.json> [--strict]
@@ -25,7 +25,7 @@ python skills/skill-eval-artifact/scripts/skill_eval_sync.py i18n-diff <skill-ev
 
 1. `validate` the file. Fix errors. A missing `.th.json` is a warning only.
 2. If Thai is wanted, run `i18n-diff`, translate the listed entries into `<stem>.th.json` as `{key: {source_hash, text: {path: thai}}}`, run `i18n-diff` again until it prints `[]`.
-3. Time the work with `python <plugin root>/shared/timing.py start|wait|stop <skill-eval.json> page` (writes `<stem>.timing.json`; the total shows in the footer).
+3. Time the work with `python <plugin root>/skills/solution-artifact/shared/timing.py start|wait|stop <skill-eval.json> page` (writes `<stem>.timing.json`; the total shows in the footer).
 4. `render`, then give the user the HTML path. Transcripts and grading files are read and inlined into the page, so the rendered HTML is self-contained (keep `fonts/` next to it when using `--fonts local`).
 
 ## What the page shows (and rules)

@@ -7,7 +7,7 @@ description: Build ONE living EN/TH HTML page for goal-first work on something t
 
 One page, same look as the solution artifact. Field reference: `upgrade.md` next to this file; read it before drafting. Working example: `examples/sample-upgrade/docs/upgrade/postgres-17/`.
 
-Script: `scripts/upgrade_sync.py` (`validate`, `render`, `approve`, `stamp`, `i18n-diff`). Clock: `../../shared/timing.py`. Both paths are relative to this file; you work in the user's project, so call them by their full path. Python 3.9+, stdlib only, no network.
+Script: `scripts/upgrade_sync.py` (`validate`, `render`, `approve`, `stamp`, `i18n-diff`). Clock: `../solution-artifact/shared/timing.py`. Both paths are relative to this file; you work in the user's project, so call them by their full path. Python 3.9+, stdlib only, no network.
 
 ## Where data lives
 `docs/upgrade/<slug>/` in the project repo: `goal.json`, `current.json`, `gap.json`, `work.json`, `rehearsals/plan.json`, `rehearsals/NN.json` (one per round), `deploy.json`, `diagrams/*.svg`, `i18n/th.json`, `progress.json`, `timing.json`, `artifacts.json`.

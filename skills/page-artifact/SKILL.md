@@ -7,7 +7,7 @@ description: Build a general EN/TH HTML artifact page - report, plan, comparison
 
 You write content as data; the shared theme does the styling. Never write new CSS or a new HTML page for these.
 
-Script: `scripts/page_sync.py` (`validate`, `render`, `i18n-diff`). The clock is `../../shared/timing.py`. Both paths are relative to this file; you work in the user's project, so call them by their full path. Python 3.9+, stdlib only, no network. Examples: `examples/sample-report/page.json`, `examples/sample-dashboard/page.json`.
+Script: `scripts/page_sync.py` (`validate`, `render`, `i18n-diff`). The clock is `../solution-artifact/shared/timing.py`. Both paths are relative to this file; you work in the user's project, so call them by their full path. Python 3.9+, stdlib only, no network. Examples: `examples/sample-report/page.json`, `examples/sample-dashboard/page.json`.
 
 ## Steps
 1. Create `docs/pages/<slug>/page.json` (or in a folder the user names) with the schema, kind and tab ids. Then start the clock on that file: `timing.py start <page.json> <tab id>`; run `start` again with the next id when you move to another tab.

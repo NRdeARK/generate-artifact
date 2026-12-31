@@ -5,7 +5,7 @@ description: Validate and render a dev-flow sign-off (`signoff.json`, schema `si
 
 # signoff-artifact
 
-Reads one `signoff.json`, checks it, and writes `<stem>.html`. Stdlib only, no network. It needs the plugin-root `shared/` folder (a missing one exits 2 with a clear message). If you symlink the skill, keep the plugin layout so `shared/` stays next to `skills/`.
+Reads one `signoff.json`, checks it, and writes `<stem>.html`. Stdlib only, no network. It needs the `solution-artifact` skill next to it, which holds the `shared/` folder (a missing one exits 2 with a clear message).
 
 A sign-off page is for **finished** work. It has no review rounds and no "inconclusive" section: a check that could not run blocks sign-off before this page exists (run it, or defer it on purpose under `deferred`). The validator rejects `inconclusive` everywhere.
 
@@ -25,7 +25,7 @@ python skills/signoff-artifact/scripts/signoff_sync.py i18n-diff <signoff.json>
 
 ## Workflow
 
-0. Time the work: `python <plugin root>/shared/timing.py start|wait|stop <signoff.json> overview|usecases` (create the file first). Each tab and the footer show it; never edit times by hand.
+0. Time the work: `python <plugin root>/skills/solution-artifact/shared/timing.py start|wait|stop <signoff.json> overview|usecases` (create the file first). Each tab and the footer show it; never edit times by hand.
 1. Read `signoff.md` for the schema, the enums and the rules.
 2. Write `signoff.json` from the evidence you have. Do not invent results. Explain each repo in plain language (what it can do now), not as commits. Walk every use case through its scenarios (good, bad, edge) and show what the user saw (screenshots for UI) and what flowed behind the scenes (a flow diagram and a step-by-step trace for API / MCP / CLI work).
 3. Put the screenshots and diagrams next to `signoff.json` (workspace-relative, 3 MB each).

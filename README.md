@@ -44,7 +44,7 @@ claude plugin install generate-artifact@generate-artifact
 ```
 
 ### Codex / Generic `.agents/skills`
-Clone the repo and **symlink** `skills/solution-artifact` into `~/.agents/skills/solution-artifact` (or `~/.codex/skills/solution-artifact`); the script resolves symlinks and finds the plugin-root `shared/` next to `skills/`. Do not copy `skills/solution-artifact` alone: without `shared/` every command exits 2 ("shared/ is missing"). To copy, keep the plugin layout (`skills/solution-artifact/` and `shared/` as siblings under one folder).
+Clone the repo, then **symlink or copy** the folders under `skills/` into `~/.agents/skills/` (or `~/.codex/skills/`). `solution-artifact` must always be there: it holds the `shared/` folder the other skills read. Without it every command exits 2 ("shared/ is missing").
 
 Requires Python 3.9+ (stdlib only) and git. PDF export uses headless Edge or Chrome if found.
 
@@ -69,19 +69,19 @@ Tests: `python -m unittest discover tests` (the real-browser tests, `tests/brows
 ```
 .antigravity-plugin/      plugin.json (Antigravity native manifest)
 .claude-plugin/           plugin.json, marketplace.json (Claude Code manifest)
-shared/                   plugin-root core used by every skill (resolved via Path(__file__).resolve(); a missing shared/ is a clear DataError, exit 2)
-  artifact_core.py        JSON loading, Finding, safe_url, workspace-confined resolve_rel_path, sanitize_svg, load_theme, bi/ui/tx, i18n_diff, table_set, standalone page shell
-  timing.py               start / wait / stop / show; writes timing.json
-  page_kit.py             checker, tables, status marks and tabbed page used by upgrade-artifact and page-artifact
-  themes/anthropic.css    design tokens incl. semantic verdict tokens --pass/--block/--inconclusive/--concern-{bg,bd,fg} (+ themes/fonts/)
-  templates/              _standalone.html, _parts.html, base.css, base.js (no colors, no fonts)
-  i18n/en.json, th.json   UI strings
 skills/solution-artifact/
   SKILL.md                router: intent vs solution, run modes, stage loop (EN + TH per stage), sharing warning
   intent.md, solution.md  the spec for each artifact
   templates/              solution-only HTML: _base.html, print.html, intent.html, tab1..tab5.html
   adapters/               publish adapters: README.md (contract), claude-ai.md, local.md
   scripts/artifact_sync.py
+  shared/                 core used by every skill (a missing shared/ is a clear DataError, exit 2)
+    artifact_core.py      JSON loading, Finding, safe_url, workspace-confined resolve_rel_path, sanitize_svg, load_theme, bi/ui/tx, i18n_diff, table_set, standalone page shell
+    timing.py             start / wait / stop / show; writes timing.json
+    page_kit.py           checker, tables, status marks and tabbed page used by upgrade-artifact and page-artifact
+    themes/anthropic.css  design tokens incl. semantic verdict tokens --pass/--block/--inconclusive/--concern-{bg,bd,fg} (+ themes/fonts/)
+    templates/            _standalone.html, _parts.html, base.css, base.js (no colors, no fonts)
+    i18n/en.json, th.json UI strings
   examples/sample-project/docs/artifact/   fixture ("Status Board")
 skills/upgrade-artifact/  SKILL.md, upgrade.md (fields), scripts/upgrade_sync.py, examples/
 skills/page-artifact/     SKILL.md (block types), scripts/page_sync.py, examples/

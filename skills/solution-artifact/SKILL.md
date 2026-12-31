@@ -47,7 +47,7 @@ Build only the tabs the work needs (one stage each, in the order above). A tab w
 - Layout facts the renderer already handles (do not re-implement): sticky auto-hiding top bar, phone-first flipped tables with a Flip/Cards toggle, `.table-wrap` scroll boxes, EN/TH toggle. `tests/browser/cdp_check.mjs` checks 390px and 360px.
 
 ## 6. Stage loop (one stage, one publish)
-0. **Time:** `timing.py start <dir> <stage>` (the script is `../../shared/timing.py` from this file; call it by its full path) (`intent`, `tab1`..`tab5`) before working on the stage, `wait` right before you stop for approval, `stop` when it is approved (`start` again if changes are asked for). It writes `timing.json`; commit it with the approval. Never edit times by hand; a stage nobody timed shows "no data".
+0. **Time:** `timing.py start <dir> <stage>` (the script is `shared/timing.py` from this file; call it by its full path) (`intent`, `tab1`..`tab5`) before working on the stage, `wait` right before you stop for approval, `stop` when it is approved (`start` again if changes are asked for). It writes `timing.json`; commit it with the approval. Never edit times by hand; a stage nobody timed shows "no data".
 1. Pick the adapter (selection order in `adapters/README.md`: `artifacts.json` `"adapter"`, then a detected hosting adapter, then `local`); it decides the font mode.
 2. Edit the stage's English data file.
 3. **Thai:** `python scripts/artifact_sync.py i18n-diff <dir>` lists new/stale strings as JSON; hand only those to a fast, cheap translator sub-agent (model per Runtime notes) that updates `i18n/th.json` as `{key: {"source_hash": <from diff>, "text": {path: thai}}}` (IDs, component names, code, paths stay English).

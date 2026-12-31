@@ -54,7 +54,8 @@ At least one fact must be `critical`; a system part without one gives a warning.
   - `do[] {what}`: the actions in order, enough for someone else to carry them out. Name the files, settings and versions
   - `reach`: `separate` (nothing in use is touched) or `real`; `real` needs `go_back`, how to undo this step
   - `asks`: only when the user must agree before it starts; say why
-  - `phase`: heading in the side index; give the same words to neighbouring tasks
+  - `phase`: the same shape for every upgrade, each with at least one task. `prepare`: what must exist first. `rehearse`: one task per scenario to practise, including going back; `do` is what to try and `done_when` is when it passes. `before`, `during`, `after`: going live (pre-deploy, deploy, post-deploy). A task cannot need one from a later phase
+  - Stay at overview level for `rehearse` and going live: environments, commands and times belong in `rehearsals/` and `deploy.json`
 - `decisions[]`: `title`, `chosen`, `why`, `rejected[] {option, why_not}`
 
 ## rehearsals/

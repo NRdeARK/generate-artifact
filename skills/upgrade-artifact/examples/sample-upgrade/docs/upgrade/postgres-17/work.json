@@ -9,7 +9,7 @@
     "CH-1"
    ],
    "done_when": "Row counts match production",
-   "phase": "Prepare",
+   "phase": "prepare",
    "reach": "separate",
    "do": [
     {
@@ -34,7 +34,7 @@
     "T1"
    ],
    "done_when": "The export finishes on the test database",
-   "phase": "Prepare",
+   "phase": "prepare",
    "reach": "separate",
    "do": [
     {
@@ -59,7 +59,7 @@
     "T2"
    ],
    "done_when": "A forced failure sends a message",
-   "phase": "Prepare",
+   "phase": "prepare",
    "reach": "real",
    "do": [
     {
@@ -73,32 +73,117 @@
   },
   {
    "id": "T4",
-   "title": "Rehearse, then upgrade",
+   "phase": "during",
+   "title": "Upgrade the database",
    "detail": "Follow the deploy plan.",
+   "reach": "real",
    "changes": [
     "CH-1",
     "CH-6"
    ],
    "needs": [
+    "T7"
+   ],
+   "do": [
+    {
+     "what": "Stop the API and take a snapshot."
+    },
+    {
+     "what": "Upgrade the database to version 17."
+    },
+    {
+     "what": "Start the API and run its tests."
+    }
+   ],
+   "done_when": "The API works on version 17, in under 15 minutes",
+   "go_back": "Follow the rollback steps in the deploy plan.",
+   "asks": "The app is offline while it runs."
+  },
+  {
+   "id": "T5",
+   "phase": "rehearse",
+   "title": "Upgrade a copy from start to end",
+   "detail": "Shows what breaks and how long it takes.",
+   "reach": "separate",
+   "changes": [
+    "CH-1"
+   ],
+   "needs": [
     "T1",
     "T2"
    ],
-   "done_when": "All goals are measured again",
-   "phase": "Upgrade",
-   "reach": "real",
    "do": [
     {
-     "what": "Rehearse until every step and the way back pass."
-    },
+     "what": "Follow every deploy step on the test database and time it."
+    }
+   ],
+   "done_when": "Every step passes in under 15 minutes"
+  },
+  {
+   "id": "T6",
+   "phase": "rehearse",
+   "title": "Go back to version 14",
+   "detail": "The way out if the real night goes wrong.",
+   "reach": "separate",
+   "changes": [
+    "CH-1"
+   ],
+   "needs": [
+    "T5"
+   ],
+   "do": [
+    {
+     "what": "Restore the snapshot and point the API at it."
+    }
+   ],
+   "done_when": "Version 14 is back with all rows"
+  },
+  {
+   "id": "T7",
+   "phase": "before",
+   "title": "Agree on the time and tell users",
+   "detail": "The app is offline for a few minutes.",
+   "reach": "real",
+   "changes": [
+    "CH-1"
+   ],
+   "needs": [
+    "T6"
+   ],
+   "do": [
     {
      "what": "Agree on a quiet hour."
     },
     {
-     "what": "Follow the deploy plan from top to bottom."
+     "what": "Show a notice in the app."
     }
    ],
-   "go_back": "Follow the rollback steps in the deploy plan.",
-   "asks": "The app is offline while it runs."
+   "done_when": "The notice shows in the app",
+   "go_back": "Take the notice down."
+  },
+  {
+   "id": "T8",
+   "phase": "after",
+   "title": "Measure the goals again",
+   "detail": "Shows whether the upgrade did what it was for.",
+   "reach": "real",
+   "changes": [
+    "CH-2",
+    "CH-6"
+   ],
+   "needs": [
+    "T4"
+   ],
+   "do": [
+    {
+     "what": "Run the weekly export by hand."
+    },
+    {
+     "what": "Put the new numbers next to the starting ones."
+    }
+   ],
+   "done_when": "All goals are measured again",
+   "go_back": "Nothing to undo: these are checks."
   }
  ],
  "decisions": [

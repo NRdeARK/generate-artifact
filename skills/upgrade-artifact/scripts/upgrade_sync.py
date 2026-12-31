@@ -56,14 +56,15 @@ CHANGES = ("added", "changed", "removed", "kept")
 RUN_KINDS = ("dry-run", "partial", "full", "rollback")
 RESULTS = ("pass", "fail", "skipped")
 PHASES = ("before", "during", "after")
+WORK_PHASES = ("prepare", "rehearse", *PHASES)  # the default shape of every work page
 AFTER_KINDS = ("test", "run", "setup", "check")
 RISKS = ("low", "medium", "high")
 REACH = ("separate", "real")
 STALE_DAYS = 30
 
 TEXT_KEYS = {"title", "what", "why", "metric", "how", "summary", "caption", "role", "name", "finding", "reason", "to_find_out", "before", "after", "keeps_working_check",
-             "detail", "done_when", "goal", "pass_when", "differs_from_real", "data", "note", "fix", "decision", "do", "check", "trigger", "impact", "why_not", "option", "chosen", "flow", "question", "means", "trigger", "relies_on", "if_it_fails", "short", "plain", "asks", "go_back", "phase"}
-NOT_TEXT = {"checked", "source", "value", "evidence", "id", "src", "command"}
+             "detail", "done_when", "goal", "pass_when", "differs_from_real", "data", "note", "fix", "decision", "do", "check", "trigger", "impact", "why_not", "option", "chosen", "flow", "question", "means", "trigger", "relies_on", "if_it_fails", "short", "plain", "asks", "go_back"}
+NOT_TEXT = {"checked", "source", "value", "evidence", "id", "src", "command", "phase"}
 
 
 # --------------------------------------------------------------------------- data
@@ -534,12 +535,21 @@ def check_work(c, p):
             c.get(task, key, where)
         for index, item in enumerate(c.objects(task, "do", where)):
             c.get(item, "what", f"{where}.do[{index}]")
+        c.enum(task, "phase", WORK_PHASES, where)
         c.enum(task, "reach", REACH, where)
         if task.get("reach") == "real":
             c.get(task, "go_back", where)
         covered |= set(c.refs(task, "changes", changes, where))
         c.refs(task, "needs", known, where, required=False)
+    phase_of = {t["id"]: t.get("phase") for t in tasks}
+    for phase in WORK_PHASES:
+        if tasks and phase not in phase_of.values():
+            c.error("phase-empty", f"work.{phase}", "every upgrade prepares, rehearses and goes live (before, during, after). Add at least one task here.")
     graph = {t["id"]: [n for n in t.get("needs") or [] if n in known] for t in tasks}
+    for tid, needs in graph.items():
+        for other in needs:
+            if phase_of[tid] in WORK_PHASES and phase_of[other] in WORK_PHASES and WORK_PHASES.index(phase_of[other]) > WORK_PHASES.index(phase_of[tid]):
+                c.error("phase-order", f"work.{tid}.needs", f"{other} is in a later phase, so it cannot be finished first.")
     if order(graph) is None:
         c.error("task-cycle", "work.tasks", "tasks need each other in a circle, so there is no order to do them in.")
     for cid, change in changes.items():
@@ -954,20 +964,28 @@ class UpgradeSite(kit.TabbedSite):
     def tab_work(self):
         tasks = self.p.tasks
         ids = order({k: [n for n in t.get("needs") or [] if n in tasks] for k, t in tasks.items()})
+        ids.sort(key=lambda tid: WORK_PHASES.index(tasks[tid]["phase"]))  # stable: keeps the order inside a phase
         number = {tid: n for n, tid in enumerate(ids, 1)}
         side, blocks, phase = "", "", None
         for tid in ids:
             task, key = tasks[tid], f"work.{tid}"
-            if task.get("phase") and task["phase"] != phase:
+            if task["phase"] != phase:
                 phase = task["phase"]
-                side += f'<span class="lbl up-phase">{self.tx(key, "phase")}</span>'
+                if phase in ("prepare", "rehearse", "before"):
+                    group = "live" if phase == "before" else phase
+                    side += f'<span class="lbl up-phase">{self.ui("up_phase_" + group)}</span>'
+                    blocks += f'<header class="up-phase-head"><h2>{self.ui("up_phase_" + group)}</h2><p class="kit-note">{self.ui(f"up_phase_{group}_note")}</p></header>'
+                if phase in PHASES:
+                    side += f'<span class="up-subphase">{self.ui("up_phase_" + phase)}</span>'
+                    blocks += f'<h3 class="up-subphase">{self.ui("up_phase_" + phase)}</h3>'
+            practice = phase == "rehearse"
             real = task["reach"] == "real"
             side += self.part("up_task_link", id=esc(tid, quote=True), number=number[tid], title=self.tx(key, "title"), sub=self.ui("up_ask_first") if task.get("asks") else "")
-            rows = [("up_done_when", self.tx(key, "done_when"), ""), ("up_go_back", self.tx(key, "go_back") if task.get("go_back") else "", ' class="up-risk"' if real else ""),
+            rows = [("up_r_pass_when" if practice else "up_done_when", self.tx(key, "done_when"), ""), ("up_go_back", self.tx(key, "go_back") if task.get("go_back") else "", ' class="up-risk"' if real else ""),
                     ("up_asks", self.tx(key, "asks") if task.get("asks") else "", ""),
                     ("up_needs", ", ".join(f'<a class="ref" href="#t-{esc(x, quote=True)}">{number[x]}. {self.tx(f"work.{x}", "title")}</a>' for x in task.get("needs") or []), ""),
                     ("up_changes", " ".join(self.ref(x, "x-") for x in task["changes"]), "")]
-            blocks += self.part("up_task", id=esc(tid, quote=True), number=number[tid], title=self.tx(key, "title"), detail=self.tx(key, "detail"),
+            blocks += self.part("up_task", id=esc(tid, quote=True), number=number[tid], title=self.tx(key, "title"), detail=self.tx(key, "detail"), todo=self.ui("up_what_to_try" if practice else "up_what_to_do"),
                                 tags=f'<span class="pill up-{task["reach"]}">{self.ui("up_reach_" + task["reach"])}</span>' + (f' <span class="pill up-ask">{self.ui("up_ask_first")}</span>' if task.get("asks") else ""),
                                 do="".join(f'<li>{self.tx(key, f"do.{i}.what")}</li>' for i in range(len(task["do"]))),
                                 rows="".join(f"<div{cls}><dt>{self.ui(label)}</dt><dd>{text}</dd></div>" for label, text, cls in rows if text))

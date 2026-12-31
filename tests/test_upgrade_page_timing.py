@@ -197,11 +197,20 @@ class UpgradeTests(TmpCase):
 
     def test_work_page_has_a_side_index_and_one_block_per_task(self):
         html = self.html()
-        for number, ident in enumerate(("T1", "T2", "T3", "T4"), 1):
+        for number, ident in enumerate(("T1", "T2", "T3", "T5", "T6", "T7", "T4", "T8"), 1):
             self.assertIn(f'<a href="#t-{ident}"><strong>{number}</strong>', html)
             self.assertIn(f'<article class="card up-step" id="t-{ident}">', html)
         self.assertIn('href="#decisions"', html)
         self.assertIn('id="decisions"', html)
+
+    def test_work_page_always_goes_prepare_rehearse_go_live(self):
+        html = self.html()
+        places = [html.index(f"<h2><span data-l=\"en\">{title}") for title in ("Get ready", "Rehearse", "Go live")]
+        self.assertEqual(places, sorted(places))
+        self.edit("work.json", lambda d: d["tasks"][0].update(needs=["T8"]))
+        self.assertIn(("phase-order", "work.T1.needs"), self.found("error"))
+        self.edit("work.json", lambda d: d["tasks"].pop())
+        self.assertIn(("phase-empty", "work.after"), self.found("error"))
 
     def test_task_needs_actions_and_a_way_back_when_it_touches_real_things(self):
         self.edit("work.json", lambda d: d["tasks"][0].pop("do"))

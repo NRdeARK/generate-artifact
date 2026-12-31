@@ -440,23 +440,28 @@
         });
         return document.getElementById(id);
       }
-      /* on a narrow screen the map scrolls sideways: bring the picked spot into sight */
-      function center() {
-        var spot = root.querySelector('button[aria-pressed="true"]');
-        if (spot) map.scrollLeft = spot.offsetLeft - (map.clientWidth - spot.offsetWidth) / 2;
+      /* the whole map always fits the width; its text grows as the map shrinks so it stays readable */
+      var plan = root.querySelector(".up-map"), full = parseFloat(plan.style.width);
+      function fit() {
+        if (!map.clientWidth) return; /* its tab is closed */
+        var scale = Math.min(1.2, Math.floor(map.clientWidth / (full + 12) * 1000) / 1000);
+        plan.style.zoom = scale;
+        plan.classList.toggle("small", scale < 0.66);
+        plan.style.setProperty("--node-size", Math.min(25, Math.max(15, 11.5 / scale)) + "px");
+        plan.style.setProperty("--tag-size", Math.min(16, Math.max(13, 10.5 / scale)) + "px");
       }
       /* keep the map in view when a link elsewhere on the page leads to a panel */
       function pickLinked(hash) {
         var panel = pick(decodeURIComponent(hash.slice(1)));
         if (!panel) return;
+        fit();
         var header = document.querySelector(".top");
         panel.style.scrollMarginTop = map.offsetHeight + (header ? header.offsetHeight : 0) + 12 + "px";
-        center();
       }
       root.classList.add("on");
       pick(root.dataset.start);
       pickLinked(location.hash);
-      if (window.ResizeObserver) new ResizeObserver(center).observe(map); /* also fires when its tab opens */
+      if (window.ResizeObserver) new ResizeObserver(fit).observe(map); else window.addEventListener("resize", fit); /* also fires when its tab opens */
       window.addEventListener("hashchange", function () { pickLinked(location.hash); });
       document.addEventListener("click", function (e) {
         var link = e.target.closest('a[href^="#"]');

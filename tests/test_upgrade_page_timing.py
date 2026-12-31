@@ -186,6 +186,15 @@ class UpgradeTests(TmpCase):
             self.assertRegex(html, f'<button type="button" [^>]*data-show="{ident}"')
             self.assertIn(f'<article class="card up-panel" id="{ident}"', html)
 
+    def test_map_colours_say_what_is_wrong_or_uncertain(self):
+        html = self.html()
+        self.assertRegex(html, 'class="up-node bad" data-show="c-CMP-DB"')
+        self.assertRegex(html, 'class="up-node fine" data-show="c-CMP-RELEASE"')
+        self.assertRegex(html, 'class="up-tag unsure" data-show="l-RELEASE-API"')
+        self.assertRegex(html, 'class="up-tag fine" data-show="l-API-DB"')
+        self.edit("current.json", lambda d: d["components"][0].pop("issues"))
+        self.assertRegex(self.html(), 'class="up-node unsure" data-show="c-CMP-DB"')
+
     def test_map_problems_are_errors(self):
         def place(**cells):
             self.edit("current.json", lambda d: d["map"].update({k.replace("_", "-"): v for k, v in cells.items()}))

@@ -19,7 +19,15 @@
 .up-rows ul { margin: 0; padding: 0; list-style: none; }
 .up-rows .up-risk dt { color: var(--block-bd); }
 @media (max-width: 560px) { .up-rows > div { grid-template-columns: 1fr; } }
-.up-map-scroll { overflow-x: auto; padding: 4px 0 12px; }
+.up-legend { display: flex; flex-wrap: wrap; gap: 6px 20px; margin: 0 0 14px; padding: 0; list-style: none; font-size: 13px; }
+.up-legend li { display: flex; align-items: center; gap: 6px; }
+.up-sign { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; font-size: 12px; font-weight: 700; line-height: 1; color: var(--surface); }
+.up-sign.bad { background: var(--block-bd); }
+.up-sign.unsure { background: var(--open-bd); }
+.up-sign.fine { background: var(--pass-bd); }
+.up-said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.up-map-scroll { overflow-x: auto; padding: 14px 0 12px; } /* scrolls only without scripts; with them the map is scaled to fit */
+.up-explore.on .up-map-scroll { overflow: visible; }
 .up-map { position: relative; margin: 0 auto; }
 .up-map svg { position: absolute; inset: 0; }
 .up-map svg g { cursor: pointer; }
@@ -29,11 +37,31 @@
 .up-head-on { fill: var(--new-bd); }
 .up-map g.on .up-wire { stroke: var(--new-bd); stroke-width: 3; marker-end: url(#up-arrow-on); }
 .up-node, .up-tag { position: absolute; font: inherit; color: var(--fg); cursor: pointer; text-align: center; line-height: 1.3; }
-.up-node { padding: 4px 10px; border: 1px solid var(--fg-muted); border-radius: 6px; background: var(--surface); font-size: 15px; font-weight: 600; }
-.up-tag { transform: translate(-50%, -50%); padding: 4px 9px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); font-size: 13px; white-space: nowrap; }
-.up-node.open, .up-tag.open { border: 1.5px dashed var(--open-bd); }
+.up-node { padding: 4px 10px; border: 1.5px solid var(--fg-muted); border-radius: 6px; background: var(--surface); font-size: var(--node-size, 15px); font-weight: 600; }
+.up-tag { transform: translate(-50%, -50%); padding: 4px 9px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); font-size: var(--tag-size, 13px); white-space: nowrap; }
+.up-map .bad { border-color: var(--block-bd); background: var(--block-bg); color: var(--block-fg); }
+.up-map .unsure { border-color: var(--open-bd); background: var(--open-bg); color: var(--open-fg); }
+.up-map .up-node.fine { border-color: var(--pass-bd); background: var(--pass-bg); color: var(--pass-fg); }
+.up-map .up-sign { position: absolute; top: -10px; right: -10px; width: 20px; height: 20px; color: var(--surface); }
+.up-map .up-sign.bad { background: var(--block-bd); }
+.up-map .up-sign.unsure { background: var(--open-bd); }
+.up-map .up-sign.fine { background: var(--pass-bd); }
+.up-map .up-sign.bad ~ .up-sign { right: 14px; }
+.up-map .up-tag .up-sign { position: static; width: 16px; height: 16px; margin-right: 5px; font-size: 11px; }
+/* too small for words on the arrows: they shrink to dots, and the panel says the rest */
+.up-map.small .up-node { padding: 2px; line-height: 1.1; }
+.up-map.small .up-tag { display: grid; place-items: center; width: 60px; height: 60px; padding: 0; border: 0; background: none; }
+.up-map.small .up-tag::before { content: ""; grid-area: 1 / 1; width: 30px; height: 30px; border: 3px solid var(--fg-muted); border-radius: 50%; background: var(--surface); }
+.up-map.small .up-tag.unsure::before { border-color: var(--open-bd); background: var(--open-bg); }
+.up-map.small .up-tag[aria-pressed="true"]::before { border-color: var(--new-bd); background: var(--new-bd); }
+.up-map.small .up-tag .up-words { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.up-map.small .up-sign { width: 28px; height: 28px; top: -22px; right: -10px; font-size: 20px; }
+.up-map.small .up-sign.bad ~ .up-sign { right: 22px; }
+.up-map.small .up-tag .up-sign { grid-area: 1 / 1; z-index: 1; margin: 0; background: none; color: var(--open-fg); }
+.up-map.small .up-tag[aria-pressed="true"] .up-sign { color: var(--surface); }
 .up-node:hover, .up-tag:hover { border-color: var(--new-bd); }
-.up-node[aria-pressed="true"], .up-tag[aria-pressed="true"] { border: 2px solid var(--new-bd); background: var(--new-bg); color: var(--new-fg); }
+/* picked: a blue ring, so the colour of its state stays visible */
+.up-node[aria-pressed="true"], .up-map:not(.small) .up-tag[aria-pressed="true"] { border-color: var(--new-bd); box-shadow: 0 0 0 3px var(--new-bd); }
 .up-node:focus-visible, .up-tag:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
 .up-panel { padding: 20px 24px; scroll-margin-top: calc(var(--header-h, 0px) + 12px); }
 .up-panel + .up-panel { margin-top: 12px; }

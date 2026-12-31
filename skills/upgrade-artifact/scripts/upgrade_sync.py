@@ -827,16 +827,26 @@ class UpgradeSite(kit.TabbedSite):
             line = "M" + " L".join(f"{x:g} {y:g}" for x, y in points)
             show, (x, y) = f'data-show="l-{esc(lid, quote=True)}"', system_map.label_spot(points)
             wires.append(f'<g {show}><path class="up-wire-hit" d="{line}"/><path class="up-wire" d="{line}"/></g>')
-            buttons.append(f'<button type="button" class="up-tag{self.doubt([link])}" {show} style="left:{x:g}px;top:{y:g}px">{self.tx("current." + comp["id"], f"depends_on.{index}.short")}</button>')
+            buttons.append(f'<button type="button" class="up-tag{self.state_class([link])}" {show} style="left:{x:g}px;top:{y:g}px">{self.state_marks([link])}<span class="up-words">{self.tx("current." + comp["id"], f"depends_on.{index}.short")}</span></button>')
         for cid, comp in comps.items():
             x, y = system_map.box(cells[cid])
-            buttons.append(f'<button type="button" class="up-node{self.doubt(comp["specs"])}" data-show="c-{esc(cid, quote=True)}" style="left:{x}px;top:{y}px;width:{system_map.BOX_W}px;height:{system_map.BOX_H}px">{self.short_name(cid)}</button>')
+            buttons.append(f'<button type="button" class="up-node{self.state_class(comp["specs"], comp.get("issues"))}" data-show="c-{esc(cid, quote=True)}" style="left:{x}px;top:{y}px;width:{system_map.BOX_W}px;height:{system_map.BOX_H}px">{self.state_marks(comp["specs"], comp.get("issues"), fine=True)}<span class="up-words">{self.short_name(cid)}</span></button>')
         start = next((f"l-{lid}" for lid, (_, link, _) in links.items() if link.get("critical")), f"c-{next(iter(comps))}")
         panels = "".join(self.link(*item) for item in links.values()) + "".join(self.component(comp) for comp in comps.values())
         return self.part("up_explore", start=esc(start, quote=True), width=width, height=height, wires="".join(wires), buttons="".join(buttons), panels=panels)
 
-    def doubt(self, items):
-        return "" if all(item["status"] == "verified" for item in items) else " open"
+    def states(self, facts, issues=None):
+        """What the reader should notice on the map: a known problem first, then anything not verified."""
+        found = [("bad", "!", "up_state_bad")] if issues else []
+        return found + ([("unsure", "?", "up_state_unsure")] if any(fact["status"] != "verified" for fact in facts) else [])
+
+    def state_class(self, facts, issues=None):
+        return " " + next((name for name, _, _ in self.states(facts, issues)), "fine")
+
+    def state_marks(self, facts, issues=None, fine=False):
+        """Sign and words beside the colour, so the state never depends on colour alone."""
+        found = self.states(facts, issues) or ([("fine", "&#10003;", "up_state_fine")] if fine else [])
+        return "".join(f'<span class="up-sign {name}" aria-hidden="true">{sign}</span><span class="up-said">{self.ui(label)}: </span>' for name, sign, label in found)
 
     def short_name(self, cid):
         key = f"current.{cid}"

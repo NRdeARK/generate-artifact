@@ -10,7 +10,7 @@ You write content as data; the shared theme does the styling. Never write new CS
 Script: `scripts/page_sync.py` (`validate`, `render`, `i18n-diff`). The clock is `../solution-artifact/shared/timing.py`. Both paths are relative to this file; you work in the user's project, so call them by their full path. Python 3.9+, stdlib only, no network. Examples: `examples/sample-report/page.json`, `examples/sample-dashboard/page.json`.
 
 ## Steps
-1. Create `docs/pages/<slug>/page.json` (or in a folder the user names) with the schema, kind and tab ids. Then start the clock on that file: `timing.py start <page.json> <tab id>`; run `start` again with the next id when you move to another tab.
+1. Create `docs/pages/<slug>/page.json` (or in a folder the user names) with the schema, kind and tab ids. Then start the clock on that file: `timing.py start <page.json> <tab id>`; run `start` again with the next id when you move to another tab. `validate` and `render` refuse a page with no time recorded (`not-timed`).
 2. Fill in `page.json`: `{"schema": "page/1", "kind": "report|plan|comparison|dashboard", "title", "subtitle", "tabs": [{"id", "label", "blocks": []}]}`. The subtitle is the answer in one sentence. Use one tab unless readers need different parts at different times.
 3. `i18n-diff`, then translate into `page.th.json` as `{key: {"source_hash", "text": {path: thai}}}`. Missing Thai is a warning, and the page shows English there.
 4. `validate`, fix errors, then `render` (writes `build/page.html`).

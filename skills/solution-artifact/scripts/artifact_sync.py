@@ -902,6 +902,12 @@ def diagram_refs(project):
         refs += [(f"{uc.get('id')} detail", d["diagram"]) for d in uc.get("details", []) if d.get("diagram")]
     return refs
 
+def check_time(project):
+    """Stages the user approved before the clock existed stay as they are; only the ones still being worked on are asked for."""
+    done = [stage for key in ("approved", "skipped") for stage in (project.progress or {}).get(key) or []]
+    return timing.check(project.root, [stage for stage in present_tabs(project.root) if stage not in done])
+
+
 def check_diagrams(project):
     out = []
     for where, rel in diagram_refs(project):
@@ -950,6 +956,7 @@ VALIDATION_STEPS = [
     ("concepts.json", check_concepts),
     ("artifacts.json", check_artifacts),
     ("progress.json", check_progress),
+    ("time per stage", check_time),
     ("diagrams/", check_diagrams),
     ("i18n/th.json", check_translations),
 ]

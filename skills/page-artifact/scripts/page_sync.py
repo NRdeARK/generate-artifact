@@ -285,13 +285,20 @@ def load(args):
     return path, core.read_json(path), core.read_json(th_path(path))
 
 
+def all_findings(path, data, th):
+    found = validate(data, th, path.parent)
+    if any(f.severity == "error" for f in found):  # the tab ids may be unusable; report the time once the data is sound
+        return found
+    return found + timing.check(path, [tab["id"] for tab in data["tabs"]], "error")
+
+
 def report(command, ok):
     log.info("Summary [%s] %s: processed=1 succeeded=%d failed=%d skipped=0", command, datetime.now().isoformat(timespec="seconds"), int(ok), int(not ok))
 
 
 def cmd_validate(args):
     path, data, th = load(args)
-    findings = validate(data, th, path.parent)
+    findings = all_findings(path, data, th)
     for finding in findings:
         print(finding)
     bad = any(f.severity == "error" or args.strict for f in findings)
@@ -301,7 +308,7 @@ def cmd_validate(args):
 
 def cmd_render(args):
     path, data, th = load(args)
-    findings = validate(data, th, path.parent)
+    findings = all_findings(path, data, th)
     for finding in findings:
         (log.error if finding.severity == "error" else log.warning)("%s", finding)
     if any(f.severity == "error" for f in findings):

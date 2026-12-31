@@ -767,7 +767,7 @@ def all_findings(path):
     try:
         found = validate_data(data, root, raw)
         if not any(f.severity == "error" for f in found):
-            found += th_findings(data, path)
+            found += th_findings(data, path) + timing.check(path, ["overview", "usecases"], each=False)
     except (TypeError, AttributeError, KeyError) as exc:
         found = [Finding("error", "bad-shape", str(path), f"unexpected data shape ({type(exc).__name__}: {exc}). Lists must be lists and objects must be objects.")]
     return data, found

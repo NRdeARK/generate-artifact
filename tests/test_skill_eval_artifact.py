@@ -737,8 +737,6 @@ class ThaiResultAndChecksTests(unittest.TestCase):
              "ฝั่งไม่มีสกิลไม่ครบ จึงเทียบเวอร์ชันใหม่กับไม่มีสกิลไม่ได้"),
             ("every new-arm variant passes (24/24); old passes 14",
              "เวอร์ชันใหม่ผ่านทุกรูปแบบ (24/24); เวอร์ชันเก่าผ่าน 14"),
-            ("filtered run (3 of 24 case x variant cells): not a release gate; finish with one full run",
-             "รันแบบกรอง (3 จาก 24 เคส x รูปแบบ): ไม่ใช่ประตูตรวจสำหรับปล่อยงาน ต้องปิดท้ายด้วยการรันเต็ม 1 ครั้ง"),
         ]
         d = self._as_standard_old()
         d["gate"]["reasons"] = [en for en, _ in standard_reasons] + ["custom policy gate failed"]
@@ -748,8 +746,8 @@ class ThaiResultAndChecksTests(unittest.TestCase):
             todo = json.loads(run("i18n-diff", str(ws.json))[1])
             gate_item = next((item for item in todo if item["key"] == "gate"), None)
             self.assertIsNotNone(gate_item)
-            # Only the unknown reason (index 6) is requested by i18n-diff
-            self.assertEqual(gate_item["text"], {"6": "custom policy gate failed"})
+            # Only the unknown reason (index 5) is requested by i18n-diff
+            self.assertEqual(gate_item["text"], {"5": "custom policy gate failed"})
             out = ws.root / "o.html"
             self.assertEqual(run("render", str(ws.json), "-o", str(out))[0], 0)
             page = out.read_text(encoding="utf-8")
@@ -758,7 +756,7 @@ class ThaiResultAndChecksTests(unittest.TestCase):
             # Unknown reason falls back to English when absent from th.json
             self.assertIn('<span data-l="en">custom policy gate failed</span><span data-l="th">custom policy gate failed</span>', page)
             # Unknown reason uses th.json when provided
-            th_doc = {"gate": {"source_hash": gate_item["source_hash"], "text": {"6": "ไม่ผ่านเงื่อนไขนโยบายเฉพาะ"}}}
+            th_doc = {"gate": {"source_hash": gate_item["source_hash"], "text": {"5": "ไม่ผ่านเงื่อนไขนโยบายเฉพาะ"}}}
             (ws.root / "skill-eval.th.json").write_text(json.dumps(th_doc, ensure_ascii=False), encoding="utf-8")
             self.assertEqual(run("render", str(ws.json), "-o", str(out))[0], 0)
             page2 = out.read_text(encoding="utf-8")
@@ -1196,21 +1194,16 @@ class Part4PlainVerdictTests(unittest.TestCase):
         self.assertIn("old-version runs", head_ref)
         self.assertNotIn("เหตุผล", head_ref)
 
-    def test_partial_run_and_unknown_reason_are_shown(self):
+    def test_unknown_reason_is_shown_and_not_dropped(self):
         cases = [
             self._case(1, "first job", "old", ("pass", "pass", "pass"), ("pass", "pass", "pass")),
         ]
         page = self._render_state(
             "old", cases,
             {"verdict": "inconclusive", "blocked_by": [],
-             "reasons": [
-                 "filtered run (3 of 24 case x variant cells): not a release gate; finish with one full run",
-                 "custom compliance sign-off missing",
-             ]},
+             "reasons": ["custom compliance sign-off missing"]},
         )
         head = page.split('id="se-head"', 1)[1].split("</section>", 1)[0]
-        self.assertIn("รันเพียงบางส่วน", head)
-        self.assertIn("Partial run", head)
         # Unknown reason must still be shown, never dropped
         self.assertIn("custom compliance sign-off missing", head)
 
@@ -1221,6 +1214,79 @@ class Part4PlainVerdictTests(unittest.TestCase):
             page = out.read_text(encoding="utf-8")
         self.assertIn(".se-verdict-line { flex-direction: column; align-items: flex-start; gap: 6px; }", page)
         self.assertIn(".se-verdict-body { flex: 0 0 auto; width: 100%; }", page)
+
+
+class ReviewRound1FixTests(unittest.TestCase):
+    def _case(self, cid, behavior, ref_arm, ref_states, new_states):
+        return {
+            "id": cid,
+            "behavior": behavior,
+            "regression": cid == 1,
+            "variants": {
+                v: {ref_arm: rs, "new": ns}
+                for v, rs, ns in zip(se.VARIANTS, ref_states, new_states)
+            },
+        }
+
+    def test_r1_1_partial_verdict_is_refused_with_clear_message(self):
+        d = sample()
+        d["gate"] = {
+            "verdict": "partial",
+            "blocked_by": [],
+            "reasons": ["filtered run (3 of 6 case x variant cells): not a release gate; finish with one full run"],
+        }
+        found = codes(d)
+        self.assertIn("gate-verdict", found)
+        msg = found["gate-verdict"].message.lower()
+        self.assertIn("filtered", msg)
+        self.assertIn("not rendered", msg)
+        self.assertIn("full run", msg)
+
+    def test_r1_2_stale_reordered_checks_and_changed_behavior_fall_back_to_english(self):
+        with Workspace() as ws:
+            # Reorder checks in eval-1 grading files so eval.1.checks becomes stale
+            for g_path in (ws.root / "eval-1").rglob("grading.json"):
+                g_doc = json.loads(g_path.read_text(encoding="utf-8"))
+                g_doc["expectations"].reverse()
+                g_path.write_text(json.dumps(g_doc, ensure_ascii=False), encoding="utf-8")
+            # Change behavior of eval-1 so eval.1 becomes stale
+            d = sample()
+            d["evals"][0]["behavior"] = "handles rotated scanned pages"
+            ws.write(d)
+            code, _, err = run("validate", str(ws.json))
+            self.assertEqual(code, 0, err)
+            self.assertIn("th-stale", err)
+            out = ws.root / "o.html"
+            self.assertEqual(run("render", str(ws.json), "-o", str(out))[0], 0)
+            page = out.read_text(encoding="utf-8")
+        # Stale Thai behavior must NOT appear in capability table, verdict, or case-1 (goal is not stale)
+        cap_and_verdict = page.split('class="se-cap-table"', 1)[1].split('class="se-meta-foot"', 1)[0]
+        self.assertNotIn("จัดการหน้าสแกนได้", cap_and_verdict)
+        self.assertIn('<span data-l="th">handles rotated scanned pages</span>', cap_and_verdict)
+        self.assertIn('<a class="se-cap-link" href="#case-1">handles rotated scanned pages</a>', cap_and_verdict)
+        # Stale Thai check texts for eval.1 must NOT appear (must fall back to English)
+        self.assertNotIn("ผลลัพธ์ระบุว่าหน้าเอกสารผ่าน OCR แล้ว", page)
+        self.assertNotIn("สรุประบุชื่อเอกสาร", page)
+        # Fresh Thai for eval.2 still renders
+        self.assertIn("ยังคงรูปแบบสรุปพื้นฐานไว้", page)
+
+    def test_r1_3_inconsistent_pass_verdict_never_says_ready_to_ship(self):
+        d = sample()
+        d["gate"] = {"verdict": "pass", "blocked_by": [], "reasons": []}
+        # sample() has eval 1 full new = fail
+        with Workspace() as ws:
+            ws.write(d)
+            out = ws.root / "o.html"
+            self.assertEqual(run("render", str(ws.json), "-o", str(out))[0], 0)
+            page = out.read_text(encoding="utf-8")
+        head = page.split('id="se-head"', 1)[1].split("</section>", 1)[0]
+        self.assertNotIn("Ready to ship", head)
+        self.assertNotIn("ปล่อยใช้ได้", head)
+        self.assertNotIn("all cases pass", head)
+        self.assertNotIn("ทำได้ครบทุกเรื่อง", head)
+        self.assertIn("contradicts itself", head)
+        self.assertIn("ผลขัดแย้งกันเอง", head)
+        self.assertIn('href="#case-1"', head)
 
 
 if __name__ == "__main__":

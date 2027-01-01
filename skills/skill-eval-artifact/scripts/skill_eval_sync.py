@@ -77,7 +77,6 @@ _GATE_FAILS_RE = re.compile(r"^new arm fails: (.+)$")
 _GATE_NO_GRADED_RE = re.compile(r"^new arm has no graded run for: (.+) \(errored or not run\)$")
 _GATE_INCOMPLETE_RE = re.compile(r"^(old|none) arm is incomplete, so new vs \1 cannot be checked$")
 _GATE_PASS_RE = re.compile(r"^every new-arm variant passes \((\d+)/(\d+)\); (old|none) passes (\d+)$")
-_GATE_FILTERED_RE = re.compile(r"^filtered run \((\d+) of (\d+) case x variant cells\): not a release gate; finish with one full run$")
 
 
 # --------------------------------------------------------------------------- loading
@@ -149,10 +148,6 @@ def builtin_gate_reason_th(reason):
     if m:
         passed, total, ref_key, ref_passed = m.groups()
         return f"เวอร์ชันใหม่ผ่านทุกรูปแบบ ({passed}/{total}); {REF_ARM_TH[ref_key]}ผ่าน {ref_passed}"
-    m = _GATE_FILTERED_RE.match(reason)
-    if m:
-        sel, total = m.groups()
-        return f"รันแบบกรอง ({sel} จาก {total} เคส x รูปแบบ): ไม่ใช่ประตูตรวจสำหรับปล่อยงาน ต้องปิดท้ายด้วยการรันเต็ม 1 ครั้ง"
     return None
 
 
@@ -312,7 +307,9 @@ def validate_result(data, root, th=None, th_exists=True):
     # gate: shown as supplied, never recomputed
     gate = _dict(data.get("gate"))
     verdict = gate.get("verdict")
-    if verdict not in VERDICTS:
+    if verdict == "partial":
+        err("gate-verdict", "gate.verdict", "a filtered (partial) run is not rendered as a results page; finish with one full run.")
+    elif verdict not in VERDICTS:
         err("gate-verdict", "gate.verdict", f"must be one of {', '.join(VERDICTS)}, found {verdict!r}.")
     blocked_by = gate.get("blocked_by")
     if not isinstance(blocked_by, list) or not all(isinstance(b, str) for b in blocked_by):
@@ -702,7 +699,14 @@ class SkillEvalSite(_Renderer):
     def __init__(self, data, th, root, theme=DEFAULT_THEME, fonts="local", totals=None):
         super().__init__(template_dirs=(TEMPLATES,), theme=theme, fonts=fonts)
         self.data, self.root, self.totals = data, Path(root), {} if totals is None else totals
-        self.entries, self.th_text = entries_of(data, self.root), th
+        self.entries = entries_of(data, self.root)
+        self.th_text = {
+            key: entry
+            for key, entry in th.items()
+            if key in self.entries
+            and isinstance(entry, dict)
+            and entry.get("source_hash") == source_hash(self.entries[key])
+        }
         self.check_index = {
             (cid, text): str(i)
             for cid, texts in collect_case_checks(data, self.root).items()
@@ -860,23 +864,20 @@ class SkillEvalSite(_Renderer):
 
     def verdict_line(self):
         d, gate = self.data, _dict(self.data.get("gate"))
-        raw_verdict = gate.get("verdict")
-        verdict = raw_verdict if raw_verdict in VERDICTS else "inconclusive"
+        verdict = gate.get("verdict") if gate.get("verdict") in VERDICTS else "inconclusive"
         reference = d.get("reference") if d.get("reference") in ("none", "old") else "none"
         raw_reasons = [r for r in _list(gate.get("reasons")) if isinstance(r, str)]
-        filtered_match = next((_GATE_FILTERED_RE.match(r) for r in raw_reasons if _GATE_FILTERED_RE.match(r)), None)
 
-        if raw_verdict == "partial" or filtered_match is not None:
-            if filtered_match is not None:
-                sel, total = filtered_match.groups()
-                en_html = f"<strong>Partial run</strong> — only {sel} of {total} checks were run, so this cannot clear a release; finish with one full run."
-                th_html = f"<strong>รันเพียงบางส่วน</strong> — ทดสอบไปแค่ {sel} จาก {total} รายการ จึงยังใช้ตัดสินปล่อยงานไม่ได้ ต้องรันครบทั้งชุด 1 ครั้ง"
+        if verdict == "pass":
+            bad = self._grouped_hits("new", ("fail", "error", "missing"))
+            if not bad:
+                en_html = "<strong>Ready to ship</strong> — all cases pass."
+                th_html = "<strong>ปล่อยใช้ได้</strong> ทำได้ครบทุกเรื่อง"
             else:
-                en_html = "<strong>Partial run</strong> — only part of the set was run, so this cannot clear a release."
-                th_html = "<strong>รันเพียงบางส่วน</strong> — ทดสอบเพียงบางส่วนของชุด จึงยังใช้ตัดสินปล่อยงานไม่ได้"
-        elif verdict == "pass":
-            en_html = "<strong>Ready to ship</strong> — all cases pass."
-            th_html = "<strong>ปล่อยใช้ได้</strong> ทำได้ครบทุกเรื่อง"
+                en_lis = "".join(f"<li>'{self._case_link(c, self._case_behavior_pair(c)[0])}' ({self._variants_en(vs)})</li>" for c, vs in bad)
+                th_lis = "".join(f"<li>'{self._case_link(c, self._case_behavior_pair(c)[1])}' ({self._variants_th(vs)})</li>" for c, vs in bad)
+                en_html = f"<strong>Result contradicts itself</strong> — verdict says pass, but these cases did not pass:<ul class=\"se-verdict-list\">{en_lis}</ul>"
+                th_html = f"<strong>ผลขัดแย้งกันเอง</strong> — ผลสรุประบุว่าผ่าน แต่เรื่องเหล่านี้ยังไม่ผ่าน:<ul class=\"se-verdict-list\">{th_lis}</ul>"
         elif verdict == "block":
             failed = self._grouped_hits("new", ("fail",))
             if not failed:

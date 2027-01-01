@@ -589,5 +589,84 @@ class ContractAlignmentTests(unittest.TestCase):
         self.assertEqual([str(f) for f in errors], [])
 
 
+class OldArmAndVerdictLineTests(unittest.TestCase):
+    def _as_old_ref(self):
+        d = sample()
+        d["reference"], d["reference_reason"] = "old", None
+        d["arms"][0]["arm"] = "old"
+        d["arms"][0]["label"] = "Old version (snapshot)"
+        for case in d["evals"]:
+            for v in case["variants"].values():
+                v["old"] = v.pop("none")
+        for r in d["runs"]:
+            if r["arm"] == "none":
+                r["arm"] = "old"
+        return d
+
+    def _render(self, d):
+        with Workspace() as ws:
+            ws.write(d)
+            out = ws.root / "o.html"
+            code, _, err = run("render", str(ws.json), "-o", str(out))
+            self.assertEqual(code, 0, err)
+            return out.read_text(encoding="utf-8")
+
+    def test_verdict_line_block_with_old_arm(self):
+        page = self._render(self._as_old_ref())
+        self.assertIn('class="se-verdict-line se-verdict-block"', page)
+        self.assertIn("new 5/6 · old 2/6 · gate: block on #1 full", page)
+        self.assertIn("ใหม่ 5/6 · เก่า 2/6 · ประตูตรวจ: บล็อกที่ #1 แบบเต็ม", page)
+
+    def test_verdict_line_pass_gate(self):
+        d = self._as_old_ref()
+        d["evals"][0]["variants"]["full"]["new"] = "pass"
+        d["arms"][1]["variants_passed"] = 6
+        d["gate"] = {"verdict": "pass", "blocked_by": [], "reasons": []}
+        page = self._render(d)
+        self.assertIn('class="se-verdict-line se-verdict-pass"', page)
+        self.assertIn("new 6/6 · old 2/6 · gate: pass", page)
+        self.assertIn("ใหม่ 6/6 · เก่า 2/6 · ประตูตรวจ: ผ่าน", page)
+
+    def test_verdict_line_inconclusive_gate(self):
+        d = self._as_old_ref()
+        d["evals"][1]["variants"]["thai_typo"]["new"] = "error"
+        d["gate"] = {"verdict": "inconclusive", "blocked_by": [], "reasons": ["new arm errored"]}
+        page = self._render(d)
+        self.assertIn('class="se-verdict-line se-verdict-inconclusive"', page)
+        self.assertIn("new 4/6 · old 2/6 · gate: inconclusive on #2 thai_typo", page)
+        self.assertIn("ใหม่ 4/6 · เก่า 2/6 · ประตูตรวจ: สรุปไม่ได้ที่ #2 ไทยพิมพ์ผิด", page)
+
+    def test_verdict_line_and_no_before_label_when_reference_is_none(self):
+        page = self._render(sample())
+        self.assertIn("new 5/6 · none 2/6 · gate: block on #1 full", page)
+        self.assertIn("ใหม่ 5/6 · ไม่มีสกิล 2/6 · ประตูตรวจ: บล็อกที่ #1 แบบเต็ม", page)
+        markup = page.rsplit("</style>", 1)[1]
+        self.assertNotIn("before the change", markup)
+        self.assertNotIn("se-chip-old", markup)
+
+    def test_old_arm_is_muted_with_before_label_and_never_uses_red_block_chip(self):
+        page = self._render(self._as_old_ref())
+        self.assertIn("before the change", page)
+        self.assertIn("ก่อนแก้", page)
+        self.assertIn("se-chip-old se-old-fail", page)
+        self.assertIn("se-chip-old se-old-pass", page)
+        # In the matrix, old cells never carry st-block (red)
+        matrix = page.split('class="tblset tblset-se-matrix"')[1].split('id="errored-runs"')[0]
+        old_pairs = re.findall(r'<span class="se-pair se-pair-old">.*?</span></span>', matrix)
+        self.assertTrue(old_pairs, "expected muted old pairs in matrix")
+        for pair in old_pairs:
+            self.assertNotIn("st-block", pair)
+        # In case 1, old run group has no st-block and starts collapsed
+        case1 = page.split('id="case-1"')[1].split('id="case-2"')[0]
+        old_group = case1.split('class="se-group se-group-old"')[1].split('class="se-group"')[0]
+        self.assertNotIn("st-block", old_group)
+        self.assertNotIn('<details class="se-run" open>', old_group)
+
+    def test_badges_do_not_wrap_in_narrow_cells(self):
+        page = self._render(sample())
+        self.assertIn("white-space: nowrap", page)
+        self.assertIn("overflow-wrap: normal", page)
+
+
 if __name__ == "__main__":
     unittest.main()

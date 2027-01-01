@@ -67,6 +67,16 @@ CELL_CHIP = {"pass": "st-pass", "fail": "st-block", "error": "st-concern", "miss
 OLD_CELL_CHIP = {"pass": "se-chip-old se-old-pass", "fail": "se-chip-old se-old-fail",
                  "error": "se-chip-old se-old-error", "missing": "se-chip-old se-old-missing"}
 VERDICT_CHIP = {"pass": "st-pass", "block": "st-block", "inconclusive": "st-inconclusive"}
+BUILTIN_ARM_TH = {"No skill": "ไม่มีสกิล", "Old version (snapshot)": "เวอร์ชันเก่า (สแนปช็อต)", "New version": "เวอร์ชันใหม่"}
+ARM_SHORT_TH = {"old": "เก่า", "none": "ไม่มีสกิล", "new": "ใหม่"}
+REF_ARM_TH = {"old": "เวอร์ชันเก่า", "none": "ไม่มีสกิล"}
+VARIANT_TH = {"full": "แบบเต็ม", "short": "แบบสั้น", "thai_typo": "ไทยพิมพ์ผิด"}
+
+_EVAL_ITEM_RE = re.compile(r"^eval (\d+) (full|short|thai_typo)$")
+_GATE_FAILS_RE = re.compile(r"^new arm fails: (.+)$")
+_GATE_NO_GRADED_RE = re.compile(r"^new arm has no graded run for: (.+) \(errored or not run\)$")
+_GATE_INCOMPLETE_RE = re.compile(r"^(old|none) arm is incomplete, so new vs \1 cannot be checked$")
+_GATE_PASS_RE = re.compile(r"^every new-arm variant passes \((\d+)/(\d+)\); (old|none) passes (\d+)$")
 
 
 # --------------------------------------------------------------------------- loading
@@ -100,8 +110,81 @@ def _dict(value):
     return value if isinstance(value, dict) else {}
 
 
-def entries_of(data):
-    """Translatable English text as {key: {path: english}}. Run errors, grader evidence and paths stay as written."""
+def builtin_arm_label_th(label):
+    """Built-in Thai for the fixed arm labels written by dev-flow's skill-eval.py, or None for a custom label."""
+    return BUILTIN_ARM_TH.get(label) if isinstance(label, str) else None
+
+
+def _translate_eval_listing(listing):
+    items = [part.strip() for part in listing.split(",")]
+    if not items:
+        return None
+    out = []
+    for item in items:
+        m = _EVAL_ITEM_RE.match(item)
+        if not m:
+            return None
+        out.append(f"เคส {m.group(1)} {VARIANT_TH[m.group(2)]}")
+    return ", ".join(out)
+
+
+def builtin_gate_reason_th(reason):
+    """Built-in Thai for the standard gate reasons written by dev-flow's skill-eval.py, or None for an unknown reason."""
+    if not isinstance(reason, str):
+        return None
+    m = _GATE_FAILS_RE.match(reason)
+    if m:
+        th_list = _translate_eval_listing(m.group(1))
+        return f"ฝั่งเวอร์ชันใหม่ไม่ผ่าน: {th_list}" if th_list else None
+    m = _GATE_NO_GRADED_RE.match(reason)
+    if m:
+        th_list = _translate_eval_listing(m.group(1))
+        return f"ฝั่งเวอร์ชันใหม่ไม่มีผลการตรวจสำหรับ: {th_list} (เกิดข้อผิดพลาดหรือยังไม่ได้รัน)" if th_list else None
+    m = _GATE_INCOMPLETE_RE.match(reason)
+    if m:
+        ref = REF_ARM_TH[m.group(1)]
+        return f"ฝั่ง{ref}ไม่ครบ จึงเทียบเวอร์ชันใหม่กับ{ref}ไม่ได้"
+    m = _GATE_PASS_RE.match(reason)
+    if m:
+        passed, total, ref_key, ref_passed = m.groups()
+        return f"เวอร์ชันใหม่ผ่านทุกรูปแบบ ({passed}/{total}); {REF_ARM_TH[ref_key]}ผ่าน {ref_passed}"
+    return None
+
+
+def collect_case_checks(data, root):
+    """Unique non-blank assertion texts per case from readable grading files inside `root`, in deterministic order."""
+    if root is None:
+        return {}
+    root = Path(root)
+    arm_order = {a.get("arm"): i for i, a in enumerate(_list(data.get("arms"))) if isinstance(a, dict)}
+    runs = [r for r in _list(data.get("runs")) if isinstance(r, dict)]
+    out = {}
+    for case in _list(data.get("evals")):
+        if not isinstance(case, dict):
+            continue
+        cid = case.get("id")
+        if not isinstance(cid, int) or isinstance(cid, bool):
+            continue
+        mine = sorted(
+            (r for r in runs if r.get("eval_id") == cid),
+            key=lambda r: (arm_order.get(r.get("arm"), 99), r.get("run") if isinstance(r.get("run"), int) else 99),
+        )
+        seen = {}
+        for run in mine:
+            items, notice = read_grading(root, run)
+            if notice:
+                continue
+            for text, _passed, _evidence, _turn in items:
+                if text.strip() and text not in seen:
+                    seen[text] = True
+        if seen:
+            out[cid] = list(seen.keys())
+    return out
+
+
+def entries_of(data, root=None):
+    """Translatable English text as {key: {path: english}}. Built-in arm labels and standard gate reasons are skipped;
+    prompts, transcripts, tool calls, run errors and grader evidence stay as written."""
     out = {}
     if _s(data.get("goal")).strip():
         out["goal"] = {"goal": data["goal"]}
@@ -109,11 +192,18 @@ def entries_of(data):
         out["reference_reason"] = {"text": data["reference_reason"]}
     for arm in _list(data.get("arms")):
         if isinstance(arm, dict) and _s(arm.get("arm")) and _s(arm.get("label")).strip():
-            out[f"arm.{arm['arm']}"] = {"label": arm["label"]}
+            if builtin_arm_label_th(arm["label"]) is None:
+                out[f"arm.{arm['arm']}"] = {"label": arm["label"]}
     for case in _list(data.get("evals")):
         if isinstance(case, dict) and _s(case.get("behavior")).strip():
             out[f"eval.{case.get('id')}"] = {"behavior": case["behavior"]}
-    reasons = {str(i): r for i, r in enumerate(_list(_dict(data.get("gate")).get("reasons"))) if isinstance(r, str) and r.strip()}
+    for cid, texts in collect_case_checks(data, root).items():
+        out[f"eval.{cid}.checks"] = {str(i): t for i, t in enumerate(texts)}
+    reasons = {
+        str(i): r
+        for i, r in enumerate(_list(_dict(data.get("gate")).get("reasons")))
+        if isinstance(r, str) and r.strip() and builtin_gate_reason_th(r) is None
+    }
     if reasons:
         out["gate"] = reasons
     notes = {str(i): n for i, n in enumerate(_list(data.get("notes"))) if isinstance(n, str) and n.strip()}
@@ -122,8 +212,8 @@ def entries_of(data):
     return out
 
 
-def th_status(data, th):
-    return core.i18n_diff(entries_of(data), th)
+def th_status(data, th, root=None):
+    return core.i18n_diff(entries_of(data, root), th)
 
 
 # --------------------------------------------------------------------------- validation
@@ -217,7 +307,9 @@ def validate_result(data, root, th=None, th_exists=True):
     # gate: shown as supplied, never recomputed
     gate = _dict(data.get("gate"))
     verdict = gate.get("verdict")
-    if verdict not in VERDICTS:
+    if verdict == "partial":
+        err("gate-verdict", "gate.verdict", "a filtered (partial) run is not rendered as a results page; finish with one full run.")
+    elif verdict not in VERDICTS:
         err("gate-verdict", "gate.verdict", f"must be one of {', '.join(VERDICTS)}, found {verdict!r}.")
     blocked_by = gate.get("blocked_by")
     if not isinstance(blocked_by, list) or not all(isinstance(b, str) for b in blocked_by):
@@ -267,7 +359,7 @@ def validate_result(data, root, th=None, th_exists=True):
     if not th_exists:
         warn("th-missing-file", "i18n", f"no {th_path(root / 'skill-eval.json').name}: the Thai view falls back to English.")
     elif th is not None:
-        for key, status, _text in th_status(data, th):
+        for key, status, _text in th_status(data, th, root=root):
             warn(f"th-{status}", f"i18n.{key}", f"Thai is {status}. Run i18n-diff and update the .th.json.")
     return out
 
@@ -407,6 +499,185 @@ def short_args(args):
     return args if len(args) <= SNIPPET else args[:SNIPPET - 3] + "..."
 
 
+_PROMPT_PREFIX_LINES = {
+    "Before starting, read skill/SKILL.md and follow it for this task.",
+}
+_PROMPT_SUFFIX_LINES = {
+    "Input files are in the folder inputs/.",
+    "Save every output file to the folder outputs/.",
+    "When finished, reply with a short summary of what you produced.",
+}
+
+
+def split_eval_prompt(text):
+    """Separate the real task text from the fixed boilerplate lines skill-eval.py wraps around it."""
+    lines = text.strip().split("\n")
+    lead, trail = [], []
+    while lines and lines[0].strip() in _PROMPT_PREFIX_LINES:
+        lead.append(lines.pop(0).strip())
+    while lines and lines[-1].strip() in _PROMPT_SUFFIX_LINES:
+        trail.insert(0, lines.pop().strip())
+    middle = "\n".join(lines).strip()
+    if middle.startswith("Task: ") and (lead or trail):
+        return middle[len("Task: "):].strip(), lead + trail
+    return text.strip(), []
+
+
+_MCP_RE = re.compile(r"^mcp(?:__|[:/])([^_:/]+?)(?:__|[:/])(.+)$")
+
+
+def _basename(path):
+    """File name only, without any folder path (handles both / and \\)."""
+    if not isinstance(path, str) or not path.strip():
+        return ""
+    parts = [p for p in re.split(r"[\\/]+", path.strip()) if p]
+    return parts[-1] if parts else ""
+
+
+def _parse_tool_args(args):
+    try:
+        data = json.loads(args)
+    except (ValueError, TypeError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _extract_arg(args, data, *keys):
+    """Get a string field from parsed JSON `data`, falling back to raw `args` text when JSON is truncated."""
+    for k in keys:
+        v = data.get(k)
+        if isinstance(v, str) and v.strip():
+            return v
+    if isinstance(args, str) and args:
+        for k in keys:
+            m = re.search(rf'"{re.escape(k)}"\s*:\s*"((?:\\.|[^"\\])*)"', args)
+            if m:
+                raw_val = m.group(1)
+                try:
+                    val = json.loads(f'"{raw_val}"')
+                except ValueError:
+                    val = raw_val
+                if isinstance(val, str) and val.strip():
+                    return val
+    return ""
+
+
+_WIN_ABS_PATH_RE = re.compile(r"""[A-Za-z]:[\\/][^\s"'`]+""")
+_POSIX_ABS_PATH_RE = re.compile(r"""(?<![\w:.-])/(?:[^\s"'`/]+/)+[^\s"'`/]+""")
+_DRIVE_RE = re.compile(r"^[A-Za-z]:$")
+
+
+def _clean_glob_pattern(pat):
+    """Strip folder prefixes from a glob/path pattern, keeping only the filename or final parent/wildcard."""
+    parts = [p for p in re.split(r"[\\/]+", str(pat).strip()) if p and not _DRIVE_RE.match(p)]
+    if not parts:
+        return ""
+    if len(parts) == 1:
+        return parts[0]
+    last, prev = parts[-1], parts[-2]
+    if any(ch in last for ch in "*?[") or prev == "**":
+        return f"{prev}/{last}"
+    return last
+
+
+def _strip_embedded_paths(text):
+    """Replace any embedded absolute Windows or POSIX paths in a summary line with their filename/pattern."""
+    text = _WIN_ABS_PATH_RE.sub(lambda m: _clean_glob_pattern(m.group(0)), str(text))
+    return _POSIX_ABS_PATH_RE.sub(lambda m: _clean_glob_pattern(m.group(0)), text)
+
+
+def tool_category(name):
+    """(key, en_label, th_label) for grouping consecutive tool calls."""
+    raw = (name or "").strip()
+    low = raw.lower()
+    if low == "read":
+        return "read", "read", "อ่านไฟล์"
+    if low == "write":
+        return "write", "write", "เขียนไฟล์"
+    if low in ("edit", "multiedit", "notebookedit"):
+        return "edit", "edit", "แก้ไฟล์"
+    if low in ("glob", "grep"):
+        return "search", "search", "ค้นหา"
+    if low == "bash":
+        return "cmd", "command", "รันคำสั่ง"
+    if low in ("websearch", "webfetch"):
+        return "web", "web", "ค้นเว็บ"
+    if _MCP_RE.match(raw):
+        return "mcp", "MCP", "MCP"
+    return f"other:{low or 'tool'}", raw or "tool", raw or "เครื่องมือ"
+
+
+def _clip(text, limit=60):
+    text = " ".join(str(text).split())
+    return text if len(text) <= limit else text[:limit - 3] + "..."
+
+
+def tool_plain_label(name, args):
+    """(en_label, th_label) in plain words: description if present, else MCP server+tool, else verb + file name."""
+    raw = (name or "").strip()
+    data = _parse_tool_args(args)
+    desc = _extract_arg(args, data, "description")
+    if desc:
+        short = _clip(_strip_embedded_paths(desc.strip()), 100)
+        return short, short
+    m = _MCP_RE.match(raw)
+    if m:
+        label = f"MCP {m.group(1)}: {m.group(2)}"
+        return label, label
+    low = raw.lower()
+    if low == "read":
+        fname = _basename(_extract_arg(args, data, "file_path", "path"))
+        return (f"Read {fname}", f"อ่านไฟล์ {fname}") if fname else ("Read file", "อ่านไฟล์")
+    if low == "write":
+        fname = _basename(_extract_arg(args, data, "file_path", "path"))
+        return (f"Write {fname}", f"เขียนไฟล์ {fname}") if fname else ("Write file", "เขียนไฟล์")
+    if low in ("edit", "multiedit", "notebookedit"):
+        fname = _basename(_extract_arg(args, data, "file_path", "path"))
+        return (f"Edit {fname}", f"แก้ไฟล์ {fname}") if fname else ("Edit file", "แก้ไฟล์")
+    if low == "glob":
+        pat = _extract_arg(args, data, "pattern")
+        if pat:
+            short = _clip(_clean_glob_pattern(pat), 50)
+            return f"Find files ({short})", f"ค้นหาไฟล์ ({short})"
+        return "Find files", "ค้นหาไฟล์"
+    if low == "grep":
+        pat = _extract_arg(args, data, "pattern")
+        if pat:
+            short = _clip(_strip_embedded_paths(pat.strip()), 50)
+            return f'Search "{short}"', f'ค้นหา "{short}"'
+        return "Search text", "ค้นหาข้อความ"
+    if low == "bash":
+        cmd = _extract_arg(args, data, "command")
+        if cmd:
+            short = _clip(_strip_embedded_paths(cmd.strip()), 60)
+            return f"Run: {short}", f"รันคำสั่ง: {short}"
+        return "Run command", "รันคำสั่ง"
+    if low in ("websearch", "webfetch"):
+        q = _extract_arg(args, data, "query", "url")
+        if q:
+            short = _clip(_strip_embedded_paths(q.strip()), 60)
+            return f"Web: {short}", f"ค้นเว็บ: {short}"
+        return "Web lookup", "ค้นเว็บ"
+    if raw:
+        return raw, raw
+    return None, None
+
+
+def tool_group_summary(turns):
+    """(en_summary, th_summary) for a contiguous run of tool calls."""
+    counts, labels = {}, {}
+    for t in turns:
+        key, en_l, th_l = tool_category(t.get("name"))
+        counts[key] = counts.get(key, 0) + 1
+        labels[key] = (en_l, th_l)
+    total = len(turns)
+    en_head = f"Used {total} tool" if total == 1 else f"Used {total} tools"
+    th_head = f"ใช้เครื่องมือ {total} ครั้ง"
+    en_parts = [f"{labels[k][0]} {c}" for k, c in counts.items()]
+    th_parts = [f"{labels[k][1]} {c}" for k, c in counts.items()]
+    return " · ".join([en_head] + en_parts), " · ".join([th_head] + th_parts)
+
+
 # --------------------------------------------------------------------------- rendering
 
 def fmt_pct(stat):
@@ -428,7 +699,19 @@ class SkillEvalSite(_Renderer):
     def __init__(self, data, th, root, theme=DEFAULT_THEME, fonts="local", totals=None):
         super().__init__(template_dirs=(TEMPLATES,), theme=theme, fonts=fonts)
         self.data, self.root, self.totals = data, Path(root), {} if totals is None else totals
-        self.entries, self.th_text = entries_of(data), th
+        self.entries = entries_of(data, self.root)
+        self.th_text = {
+            key: entry
+            for key, entry in th.items()
+            if key in self.entries
+            and isinstance(entry, dict)
+            and entry.get("source_hash") == source_hash(self.entries[key])
+        }
+        self.check_index = {
+            (cid, text): str(i)
+            for cid, texts in collect_case_checks(data, self.root).items()
+            for i, text in enumerate(texts)
+        }
         self.arms = [a for a in _list(data.get("arms")) if isinstance(a, dict)]
         self.cases = [c for c in _list(data.get("evals")) if isinstance(c, dict)]
         self.runs = [r for r in _list(data.get("runs")) if isinstance(r, dict)]
@@ -446,7 +729,11 @@ class SkillEvalSite(_Renderer):
         return f'<span class="badge se-before-tag">{self.bi("before the change", "ก่อนแก้")}</span>'
 
     def arm_label(self, arm):
-        return self.tx(f"arm.{arm.get('arm')}", "label") or esc(_s(arm.get("label")))
+        raw = _s(arm.get("label"))
+        built = builtin_arm_label_th(raw)
+        if built is not None:
+            return self.bi(raw, built)
+        return self.tx(f"arm.{arm.get('arm')}", "label") or esc(raw)
 
     def notice(self, kind, rel, absent_key, bad_key, quiet_absent=False):
         """A short muted line for a transcript or grading file that cannot be shown; nothing when there is nothing to show."""
@@ -492,38 +779,150 @@ class SkillEvalSite(_Renderer):
                     if _dict(_dict(c.get("variants")).get(v)).get("new") != "pass"]
         return hits
 
+    def _case_cap_badges(self, case, reference):
+        cell_map = _dict(case.get("variants"))
+        new_states = [_dict(cell_map.get(v)).get("new") for v in VARIANTS]
+        ref_states = [_dict(cell_map.get(v)).get(reference) for v in VARIANTS]
+        n_var = len(VARIANTS)
+        new_incomplete = any(s not in ("pass", "fail") for s in new_states)
+        ref_incomplete = any(s not in ("pass", "fail") for s in ref_states)
+        new_p = sum(s == "pass" for s in new_states)
+        ref_p = sum(s == "pass" for s in ref_states)
+        if new_incomplete:
+            now_badge = f'<span class="badge se-cap-badge se-cap-inconclusive">{self.bi("? Inconclusive", "? ยังสรุปไม่ได้")}</span>'
+            can_do = False
+        elif new_p == n_var:
+            now_badge = f'<span class="badge se-cap-badge se-cap-pass">{self.bi("✓ Can do", "✓ ทำได้")}</span>'
+            can_do = True
+        elif new_p > 0:
+            now_badge = f'<span class="badge se-cap-badge se-cap-partial">{self.bi(f"△ Not every time ({new_p} of {n_var})", f"△ ได้ {new_p} จาก {n_var} ครั้ง")}</span>'
+            can_do = False
+        else:
+            now_badge = f'<span class="badge se-cap-badge se-cap-fail">{self.bi("✗ Cannot do", "✗ ยังทำไม่ได้")}</span>'
+            can_do = False
+
+        if new_incomplete or ref_incomplete:
+            cmp_badge = f'<span class="badge se-cap-badge se-cmp-inconclusive">{self.bi("? Cannot compare", "? เทียบไม่ได้")}</span>'
+        elif ref_p == 0 and new_p > 0:
+            if new_p == n_var:
+                cmp_badge = f'<span class="badge se-cap-badge se-cmp-good">{self.bi("+ New", "+ ทำได้เพิ่ม")}</span>'
+            else:
+                cmp_badge = f'<span class="badge se-cap-badge se-cmp-mixed">{self.bi("△ New, not every time", "△ ทำได้เพิ่ม แต่ยังไม่ครบ")}</span>'
+        elif new_p > ref_p:
+            cmp_badge = f'<span class="badge se-cap-badge se-cmp-good">{self.bi("↑ Better", "↑ ดีขึ้น")}</span>'
+        elif new_p == ref_p:
+            cmp_badge = f'<span class="badge se-cap-badge se-cmp-same">{self.bi("= Same", "= เท่าเดิม")}</span>'
+        else:
+            cmp_badge = f'<span class="badge se-cap-badge se-cmp-worse">{self.bi("↓ Worse", "↓ แย่ลง")}</span>'
+        return can_do, now_badge, cmp_badge
+
+    def capability_overview(self, reference):
+        cmp_key = "se_cap_vs_old" if reference == "old" else "se_cap_vs_none"
+        cmp_head = self.ui(cmp_key)
+        can_count, rows = 0, []
+        for case in self.cases:
+            can_do, now_badge, cmp_badge = self._case_cap_badges(case, reference)
+            can_count += int(can_do)
+            behavior = self.tx(f"eval.{case.get('id')}", "behavior") or esc(_s(case.get("behavior")))
+            rows.append(self.part("cap_row", id=esc(str(case.get("id"))), behavior=behavior,
+                                  now_badge=now_badge, cmp_badge=cmp_badge, cmp_head=cmp_head))
+        total = len(self.cases)
+        noun = "thing" if total == 1 else "things"
+        headline = self.bi(f"The AI can now do {can_count} of {total} {noun}", f"ตอนนี้ AI ทำได้ {can_count} จาก {total} เรื่อง")
+        table = self.part("cap_table", cmp_head=cmp_head, rows="".join(rows)) if rows else ""
+        return headline, table
+
+    def _case_behavior_pair(self, case):
+        en = _s(case.get("behavior"))
+        key = f"eval.{case.get('id')}"
+        entry = self.th_text.get(key)
+        text = entry.get("text") if isinstance(entry, dict) else None
+        thai = text.get("behavior") if isinstance(text, dict) else None
+        return esc(en), esc(thai if th_usable(thai) else en)
+
+    def _case_link(self, case, label_html):
+        cid = esc(str(case.get("id")))
+        return f'<a class="se-cap-link" href="#case-{cid}">{label_html}</a>'
+
+    def _variants_en(self, vs):
+        names = {"full": "full", "short": "short", "thai_typo": "Thai with typos"}
+        if len(vs) == 1:
+            return f"the {names.get(vs[0], vs[0])} prompt"
+        return ", ".join(names.get(v, v) for v in vs) + " prompts"
+
+    def _variants_th(self, vs):
+        return ", ".join(VARIANT_TH.get(v, v) for v in vs)
+
+    def _grouped_hits(self, arm_name, wanted):
+        out = []
+        for case in self.cases:
+            cell_map = _dict(case.get("variants"))
+            vs = [v for v in VARIANTS if _dict(cell_map.get(v)).get(arm_name) in wanted]
+            if vs:
+                out.append((case, vs))
+        return out
+
     def verdict_line(self):
         d, gate = self.data, _dict(self.data.get("gate"))
         verdict = gate.get("verdict") if gate.get("verdict") in VERDICTS else "inconclusive"
-        reference = d.get("reference") if d.get("reference") in ("none", "old") else None
-        new_p, new_t = self._arm_counts("new")
-        en_parts = [f"new {new_p}/{new_t}"]
-        th_parts = [f"ใหม่ {new_p}/{new_t}"]
-        if reference is not None:
-            ref_p, ref_t = self._arm_counts(reference)
-            en_parts.append(f"{reference} {ref_p}/{ref_t}")
-            th_ref = "เก่า" if reference == "old" else "ไม่มีสกิล"
-            th_parts.append(f"{th_ref} {ref_p}/{ref_t}")
-        hits = self._verdict_targets(verdict)
-        th_var = {"full": "แบบเต็ม", "short": "แบบสั้น", "thai_typo": "ไทยพิมพ์ผิด"}
-        if hits:
-            shown = hits[:3]
-            en_list = ", ".join(f"#{cid} {v}" for cid, v in shown)
-            th_list = ", ".join(f"#{cid} {th_var.get(v, v)}" for cid, v in shown)
-            if len(hits) > 3:
-                extra = len(hits) - 3
-                en_list += f" (+{extra} more)"
-                th_list += f" (+อีก {extra})"
-            en_gate = f"gate: {verdict} on {en_list}"
-            th_verb = {"block": "บล็อกที่", "inconclusive": "สรุปไม่ได้ที่"}.get(verdict, verdict)
-            th_gate = f"ประตูตรวจ: {th_verb} {th_list}"
+        reference = d.get("reference") if d.get("reference") in ("none", "old") else "none"
+        raw_reasons = [r for r in _list(gate.get("reasons")) if isinstance(r, str)]
+
+        if verdict == "pass":
+            bad = self._grouped_hits("new", ("fail", "error", "missing"))
+            if not bad:
+                en_html = "<strong>Ready to ship</strong> — all cases pass."
+                th_html = "<strong>ปล่อยใช้ได้</strong> ทำได้ครบทุกเรื่อง"
+            else:
+                en_lis = "".join(f"<li>'{self._case_link(c, self._case_behavior_pair(c)[0])}' ({self._variants_en(vs)})</li>" for c, vs in bad)
+                th_lis = "".join(f"<li>'{self._case_link(c, self._case_behavior_pair(c)[1])}' ({self._variants_th(vs)})</li>" for c, vs in bad)
+                en_html = f"<strong>Result contradicts itself</strong> — verdict says pass, but these cases did not pass:<ul class=\"se-verdict-list\">{en_lis}</ul>"
+                th_html = f"<strong>ผลขัดแย้งกันเอง</strong> — ผลสรุประบุว่าผ่าน แต่เรื่องเหล่านี้ยังไม่ผ่าน:<ul class=\"se-verdict-list\">{th_lis}</ul>"
+        elif verdict == "block":
+            failed = self._grouped_hits("new", ("fail",))
+            if not failed:
+                failed = self._grouped_hits("new", ("fail", "error", "missing"))
+            if len(failed) == 1:
+                case, vs = failed[0]
+                en_b, th_b = self._case_behavior_pair(case)
+                en_html = f"<strong>Not ready to ship</strong> because '{self._case_link(case, en_b)}' failed on {self._variants_en(vs)}."
+                th_html = f"<strong>ยังปล่อยใช้ไม่ได้</strong> เพราะเรื่อง '{self._case_link(case, th_b)}' พลาดตอนสั่ง{self._variants_th(vs)}"
+            elif len(failed) > 1:
+                en_lis = "".join(f"<li>'{self._case_link(c, self._case_behavior_pair(c)[0])}' ({self._variants_en(vs)})</li>" for c, vs in failed)
+                th_lis = "".join(f"<li>'{self._case_link(c, self._case_behavior_pair(c)[1])}' (พลาดตอนสั่ง{self._variants_th(vs)})</li>" for c, vs in failed)
+                en_html = f"<strong>Not ready to ship</strong> because these cases failed:<ul class=\"se-verdict-list\">{en_lis}</ul>"
+                th_html = f"<strong>ยังปล่อยใช้ไม่ได้</strong> เพราะเรื่องเหล่านี้ยังไม่ผ่าน:<ul class=\"se-verdict-list\">{th_lis}</ul>"
+            else:
+                en_html = "<strong>Not ready to ship</strong> because a required check failed."
+                th_html = "<strong>ยังปล่อยใช้ไม่ได้</strong> เพราะมีเงื่อนไขที่ยังไม่ผ่าน"
         else:
-            en_gate = f"gate: {verdict}"
-            th_verb = {"pass": "ผ่าน", "block": "บล็อก", "inconclusive": "สรุปไม่ได้"}[verdict]
-            th_gate = f"ประตูตรวจ: {th_verb}"
-        en_parts.append(en_gate)
-        th_parts.append(th_gate)
-        return self.part("verdict_line", verdict=verdict, text=self.bi(" · ".join(en_parts), " · ".join(th_parts)))
+            new_missing = self._grouped_hits("new", ("error", "missing"))
+            ref_missing = self._grouped_hits(reference, ("error", "missing"))
+            if new_missing:
+                if len(new_missing) == 1:
+                    case, vs = new_missing[0]
+                    en_b, th_b = self._case_behavior_pair(case)
+                    en_html = f"<strong>Cannot decide yet</strong> because the new-version run for '{self._case_link(case, en_b)}' did not finish ({self._variants_en(vs)})."
+                    th_html = f"<strong>ยังสรุปไม่ได้</strong> เพราะการรันของเวอร์ชันใหม่ในเรื่อง '{self._case_link(case, th_b)}' ยังไม่สมบูรณ์ ({self._variants_th(vs)})"
+                else:
+                    en_lis = "".join(f"<li>'{self._case_link(c, self._case_behavior_pair(c)[0])}' ({self._variants_en(vs)})</li>" for c, vs in new_missing)
+                    th_lis = "".join(f"<li>'{self._case_link(c, self._case_behavior_pair(c)[1])}' ({self._variants_th(vs)})</li>" for c, vs in new_missing)
+                    en_html = f"<strong>Cannot decide yet</strong> because some new-version runs did not finish:<ul class=\"se-verdict-list\">{en_lis}</ul>"
+                    th_html = f"<strong>ยังสรุปไม่ได้</strong> เพราะบางการรันของเวอร์ชันใหม่ยังไม่สมบูรณ์:<ul class=\"se-verdict-list\">{th_lis}</ul>"
+            elif ref_missing or any(_GATE_INCOMPLETE_RE.match(r) for r in raw_reasons):
+                if reference == "old":
+                    en_html = "<strong>Cannot decide yet</strong> because some old-version runs are missing, so it cannot be compared yet."
+                    th_html = "<strong>ยังสรุปไม่ได้</strong> เพราะการรันของเวอร์ชันเก่ายังไม่ครบ จึงยังเทียบไม่ได้"
+                else:
+                    en_html = "<strong>Cannot decide yet</strong> because some baseline (no-skill) runs are missing, so it cannot be compared yet."
+                    th_html = "<strong>ยังสรุปไม่ได้</strong> เพราะการรันแบบไม่มีสกิลยังไม่ครบ จึงยังเทียบไม่ได้"
+            else:
+                en_html = "<strong>Cannot decide yet</strong> because some required runs are missing or did not finish."
+                th_html = "<strong>ยังสรุปไม่ได้</strong> เพราะยังขาดผลการรันที่ต้องใช้ตรวจ"
+
+        body = f'<div data-l="en">{en_html}</div><div data-l="th">{th_html}</div>'
+        return self.part("verdict_line", verdict=verdict, chip=VERDICT_CHIP[verdict],
+                         label=self.ui(f"se_verdict_{verdict}"), body=body)
 
     def head_card(self):
         d, skill, gate = self.data, _dict(self.data.get("skill")), _dict(self.data.get("gate"))
@@ -532,9 +931,12 @@ class SkillEvalSite(_Renderer):
         reason = self.tx("reference_reason", "text") if _s(d.get("reference_reason")).strip() else ""
         models = _dict(d.get("models"))
         verdict = gate.get("verdict") if gate.get("verdict") in VERDICTS else "inconclusive"
-        blocked = "".join(f"<li>{self.ui('se_blocked_' + b) if b in BLOCKED_BY else esc(_s(b))}</li>" for b in _list(gate.get("blocked_by")))
-        reasons = "".join(f"<li>{self.tx('gate', str(i), fmt=esc) or esc(_s(r))}</li>" for i, r in enumerate(_list(gate.get("reasons"))))
-        return self.part("head", verdict=verdict, chip=VERDICT_CHIP[verdict], label=self.ui(f"se_verdict_{verdict}"),
+        headline, cap_table = self.capability_overview(reference)
+        extra_blocked = [b for b in _list(gate.get("blocked_by")) if not (verdict == "block" and b == "variant_failed")]
+        blocked = "".join(f"<li>{self.ui('se_blocked_' + b) if b in BLOCKED_BY else esc(_s(b))}</li>" for b in extra_blocked)
+        extra_reasons = [(i, r) for i, r in enumerate(_list(gate.get("reasons"))) if isinstance(r, str) and r.strip() and builtin_gate_reason_th(r) is None]
+        reasons = "".join(f"<li>{self.tx('gate', str(i), fmt=esc) or esc(r)}</li>" for i, r in extra_reasons)
+        return self.part("head", verdict=verdict, headline=headline, cap_table=cap_table,
                          verdict_line=self.verdict_line(),
                          name=esc(_s(skill.get("name"))), mode=self.chip("", f"se_mode_{mode}"), goal=self.tx("goal", "goal", block=True),
                          reference=self.ui(f"se_ref_{reference}"), reason=self.part("reason", reason=reason) if reason else "",
@@ -589,7 +991,8 @@ class SkillEvalSite(_Renderer):
                 for n in names:
                     is_old = n == "old"
                     cls = "se-pair se-pair-old" if is_old else "se-pair"
-                    parts.append(f'<span class="{cls}"><span class="se-arm">{esc(_s(n))}</span>{self.cell_chip(row.get(n), muted=is_old)}</span>')
+                    arm_short = self.bi(n, ARM_SHORT_TH[n]) if n in ARM_SHORT_TH else esc(_s(n))
+                    parts.append(f'<span class="{cls}"><span class="se-arm">{arm_short}</span>{self.cell_chip(row.get(n), muted=is_old)}</span>')
                 return '<div class="se-pairs">' + "".join(parts) + "</div>"
 
             head = f'<strong>#{esc(str(case.get("id")))}</strong> {behavior}'
@@ -604,27 +1007,63 @@ class SkillEvalSite(_Renderer):
         return self.part("results", arms=self.arms_table(), matrix_note=matrix_note, matrix=self.matrix(), errored=self.errored_runs())
 
     # --- cases: each run as a conversation with its grading
+    def tool_item(self, turn):
+        en_label, th_label = tool_plain_label(turn.get("name"), turn.get("args", ""))
+        label = self.bi(en_label, th_label) if en_label is not None else self.ui("se_tool")
+        result = self.part("tool_result", result=esc(turn["result"])) if turn["result"] else ""
+        return self.part("tool", label=label, full=esc(turn["args"]), result=result)
+
+    def tool_group(self, turns):
+        en_sum, th_sum = tool_group_summary(turns)
+        items = "".join(self.tool_item(t) for t in turns)
+        return self.part("tools", summary=self.bi(en_sum, th_sum), items=items)
+
     def chat_turn(self, turn):
         if turn["role"] == "tool":
-            result = self.part("tool_result", result=esc(turn["result"])) if turn["result"] else ""
-            return self.part("tool", name=esc(turn["name"] or "?"), args=esc(short_args(turn["args"])), full=esc(turn["args"]), result=result)
+            return self.tool_group([turn])
+        if turn["role"] == "user":
+            task_text, wrapper = split_eval_prompt(turn["text"])
+            body = self.text_block(task_text)
+            if wrapper:
+                body += self.part("prompt_wrap", body=esc("\n".join(wrapper)))
+            return self.part("msg", role="user", who=self.ui("se_chat_user"), body=body)
         return self.part("msg", role=turn["role"], who=self.ui(f"se_chat_{turn['role']}"), body=self.text_block(turn["text"]))
 
-    def grade_item(self, item, muted=False):
+    def grade_item(self, case_id, item, muted=False):
         text, passed, evidence, _turn = item
-        return self.part("grade_item", chip=self.cell_chip("pass" if passed else "fail", muted=muted), text=esc(text), reason=self.text_block(evidence) if evidence.strip() else "")
+        idx = self.check_index.get((case_id, text))
+        label = self.tx(f"eval.{case_id}.checks", idx) if idx is not None else esc(text)
+        chip = self.cell_chip("pass" if passed else "fail", muted=muted)
+        if not evidence.strip():
+            return self.part("grade_item_plain", chip=chip, text=label)
+        open_attr = "" if passed else " open"
+        return self.part("grade_item", open_attr=open_attr, chip=chip, text=label, reason=f'<div class="se-text">{esc(evidence.strip())}</div>')
 
-    def chat(self, turns, items, muted=False):
+    def chat(self, case_id, turns, items, muted=False):
         """Render the conversation panel and a separate grading panel below it (turn-attached assertions stay under their turn)."""
         by_turn = {}
         for item in items:
             by_turn.setdefault(item[3] if isinstance(item[3], int) and 1 <= item[3] <= len(turns) else None, []).append(item)
-        chat_parts = []
+        chat_parts, pending_tools = [], []
+
+        def flush_tools():
+            if pending_tools:
+                chat_parts.append(self.tool_group(pending_tools))
+                pending_tools.clear()
+
         for n, turn in enumerate(turns, 1):
-            chat_parts.append(self.chat_turn(turn))
-            chat_parts += [self.grade_item(i, muted=muted) for i in by_turn.get(n, [])]
+            if turn["role"] == "tool":
+                pending_tools.append(turn)
+                if by_turn.get(n):
+                    flush_tools()
+                    chat_parts += [self.grade_item(case_id, i, muted=muted) for i in by_turn[n]]
+            else:
+                flush_tools()
+                chat_parts.append(self.chat_turn(turn))
+                chat_parts += [self.grade_item(case_id, i, muted=muted) for i in by_turn.get(n, [])]
+        flush_tools()
         chat_html = self.part("chat", turns="".join(chat_parts)) if chat_parts else ""
-        grade_html = self.part("grade_block", title=self.ui("se_grading"), items="".join(self.grade_item(i, muted=muted) for i in by_turn[None])) if by_turn.get(None) else ""
+        grade_html = self.part("grade_block", title=self.ui("se_grading"), items="".join(self.grade_item(case_id, i, muted=muted) for i in by_turn[None])) if by_turn.get(None) else ""
         return chat_html + grade_html
 
     def run_item(self, run, muted=False):
@@ -649,7 +1088,7 @@ class SkillEvalSite(_Renderer):
         open_attr = "" if (state == "pass" or (muted and state != "error")) else " open"
         return self.part("run", open_attr=open_attr, variant=self.ui(f"se_var_{variant}") if variant in VARIANTS else esc(_s(variant)),
                          chip=self.cell_chip(state, muted=muted), score=score,
-                         detail=detail + self.chat(turns, items, muted=muted)), state
+                         detail=detail + self.chat(run.get("eval_id"), turns, items, muted=muted)), state
 
     def runs_section(self):
         has_old = self.data.get("reference") == "old"
@@ -698,7 +1137,8 @@ class SkillEvalSite(_Renderer):
 
     def render(self):
         skill = _dict(self.data.get("skill"))
-        content = self.fill(self.template("skill_eval.html"), side=self.side_links(), head=self.head_card(), results=self.results_card(), runs=self.runs_section(), notes=self.notes_card())
+        log_note = f'<p class="muted se-log-note" data-l="th">{esc(self.ui_th["se_original_log_note"])}</p>'
+        content = self.fill(self.template("skill_eval.html"), side=self.side_links(), head=self.head_card(), results=self.results_card(), log_note=log_note, runs=self.runs_section(), notes=self.notes_card())
         name = _s(skill.get("name")) or "skill"
         return self.standalone_page(title=f"{self.ui_en['se_page_title']}: {name}", heading_html=f"{self.ui('se_page_title')}: {core.esc(name)}",
                                     subtitle=_s(self.data.get("generated_at")), content=content + timing.section_line(self, self.totals, "page"),
@@ -738,8 +1178,9 @@ def datetime_now():
 
 def cmd_i18n_diff(args):
     data = load_result(args.skill_eval)
+    root = Path(args.skill_eval).resolve().parent
     th = load_th(args.skill_eval)
-    todo = [{"key": key, "status": status, "source_hash": source_hash(text), "text": text} for key, status, text in th_status(data, th)]
+    todo = [{"key": key, "status": status, "source_hash": source_hash(text), "text": text} for key, status, text in th_status(data, th, root=root)]
     for item in todo:
         log.info("%-8s %s (%d fields)", item["status"], item["key"], len(item["text"]))
     log.info("%d entries need Thai. Write them to %s as {key: {source_hash, text}}.", len(todo), th_path(args.skill_eval).name)

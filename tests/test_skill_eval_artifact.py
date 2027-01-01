@@ -155,8 +155,9 @@ class GateFidelityTests(unittest.TestCase):
         page = self.render(lambda d: None)
         self.assertIn('class="badge st-block"', page)
         self.assertIn("se-gate-block", page)
-        self.assertIn("a new-arm variant failed", page)
-        self.assertIn("new arm fails: eval 1 full", page)
+        self.assertIn("Not ready to ship", page)
+        self.assertIn("handles scanned pages", page)
+        self.assertIn("the full prompt", page)
 
     def test_inconclusive_is_shown_unchanged_even_when_a_variant_failed(self):
         def mutate(d):
@@ -305,8 +306,10 @@ class RenderTests(unittest.TestCase):
         self.assertIn('class="se-chat"', case1)
         self.assertIn('class="se-msg user"', case1)
         self.assertIn('class="se-msg assistant"', case1)
+        self.assertIn('<details class="se-tools"><summary>', case1)
         self.assertIn('<details class="se-tool"><summary>', case1)
-        self.assertIn("Read file_path=skill/SKILL.md", case1)
+        self.assertIn("Read SKILL.md", case1)
+        self.assertIn("skill/SKILL.md", case1)
         # eval-1/new/run-1 has both passed and failed assertions inlined, with turn=4 attached before the end-of-chat list
         new_run1 = case1.split("New version")[1].split('class="se-run"')[1]
         self.assertIn("The output says the pages were OCR", new_run1)
@@ -614,8 +617,9 @@ class OldArmAndVerdictLineTests(unittest.TestCase):
     def test_verdict_line_block_with_old_arm(self):
         page = self._render(self._as_old_ref())
         self.assertIn('class="se-verdict-line se-verdict-block"', page)
-        self.assertIn("new 5/6 · old 2/6 · gate: block on #1 full", page)
-        self.assertIn("ใหม่ 5/6 · เก่า 2/6 · ประตูตรวจ: บล็อกที่ #1 แบบเต็ม", page)
+        self.assertIn("The AI can now do 1 of 2 things", page)
+        self.assertIn("Not ready to ship", page)
+        self.assertIn("ยังปล่อยใช้ไม่ได้", page)
 
     def test_verdict_line_pass_gate(self):
         d = self._as_old_ref()
@@ -624,8 +628,9 @@ class OldArmAndVerdictLineTests(unittest.TestCase):
         d["gate"] = {"verdict": "pass", "blocked_by": [], "reasons": []}
         page = self._render(d)
         self.assertIn('class="se-verdict-line se-verdict-pass"', page)
-        self.assertIn("new 6/6 · old 2/6 · gate: pass", page)
-        self.assertIn("ใหม่ 6/6 · เก่า 2/6 · ประตูตรวจ: ผ่าน", page)
+        self.assertIn("The AI can now do 2 of 2 things", page)
+        self.assertIn("Ready to ship", page)
+        self.assertIn("ปล่อยใช้ได้", page)
 
     def test_verdict_line_inconclusive_gate(self):
         d = self._as_old_ref()
@@ -633,13 +638,15 @@ class OldArmAndVerdictLineTests(unittest.TestCase):
         d["gate"] = {"verdict": "inconclusive", "blocked_by": [], "reasons": ["new arm errored"]}
         page = self._render(d)
         self.assertIn('class="se-verdict-line se-verdict-inconclusive"', page)
-        self.assertIn("new 4/6 · old 2/6 · gate: inconclusive on #2 thai_typo", page)
-        self.assertIn("ใหม่ 4/6 · เก่า 2/6 · ประตูตรวจ: สรุปไม่ได้ที่ #2 ไทยพิมพ์ผิด", page)
+        self.assertIn("The AI can now do 0 of 2 things", page)
+        self.assertIn("Cannot decide yet", page)
+        self.assertIn("ยังสรุปไม่ได้", page)
 
     def test_verdict_line_and_no_before_label_when_reference_is_none(self):
         page = self._render(sample())
-        self.assertIn("new 5/6 · none 2/6 · gate: block on #1 full", page)
-        self.assertIn("ใหม่ 5/6 · ไม่มีสกิล 2/6 · ประตูตรวจ: บล็อกที่ #1 แบบเต็ม", page)
+        self.assertIn("The AI can now do 1 of 2 things", page)
+        self.assertIn("Not ready to ship", page)
+        self.assertIn("ยังปล่อยใช้ไม่ได้", page)
         markup = page.rsplit("</style>", 1)[1]
         self.assertNotIn("before the change", markup)
         self.assertNotIn("se-chip-old", markup)
@@ -666,6 +673,620 @@ class OldArmAndVerdictLineTests(unittest.TestCase):
         page = self._render(sample())
         self.assertIn("white-space: nowrap", page)
         self.assertIn("overflow-wrap: normal", page)
+
+
+class ThaiResultAndChecksTests(unittest.TestCase):
+    def _as_standard_old(self):
+        d = sample()
+        d["reference"], d["reference_reason"] = "old", None
+        d["arms"][0]["arm"] = "old"
+        d["arms"][0]["label"] = "Old version (snapshot)"
+        d["arms"][1]["label"] = "New version"
+        for case in d["evals"]:
+            for v in case["variants"].values():
+                v["old"] = v.pop("none")
+        for r in d["runs"]:
+            if r["arm"] == "none":
+                r["arm"] = "old"
+        return d
+
+    def test_builtin_thai_for_standard_arm_labels_and_matrix_arms_without_th_file(self):
+        d = self._as_standard_old()
+        with Workspace() as ws:
+            (ws.root / "skill-eval.th.json").unlink()
+            ws.write(d)
+            todo = json.loads(run("i18n-diff", str(ws.json))[1])
+            keys = {item["key"] for item in todo}
+            self.assertNotIn("arm.old", keys)
+            self.assertNotIn("arm.new", keys)
+            out = ws.root / "o.html"
+            self.assertEqual(run("render", str(ws.json), "-o", str(out))[0], 0)
+            page = out.read_text(encoding="utf-8")
+        self.assertIn('<span data-l="en">Old version (snapshot)</span><span data-l="th">เวอร์ชันเก่า (สแนปช็อต)</span>', page)
+        self.assertIn('<span data-l="en">New version</span><span data-l="th">เวอร์ชันใหม่</span>', page)
+        self.assertIn('<span class="se-arm"><span data-l="en">old</span><span data-l="th">เก่า</span></span>', page)
+        self.assertIn('<span class="se-arm"><span data-l="en">new</span><span data-l="th">ใหม่</span></span>', page)
+
+    def test_custom_arm_label_stays_translatable_and_builtin_no_skill_works(self):
+        d = sample()
+        d["arms"][0]["label"] = "No skill"
+        with Workspace() as ws:
+            (ws.root / "skill-eval.th.json").unlink()
+            ws.write(d)
+            todo = json.loads(run("i18n-diff", str(ws.json))[1])
+            self.assertNotIn("arm.none", {item["key"] for item in todo})
+            out = ws.root / "o.html"
+            self.assertEqual(run("render", str(ws.json), "-o", str(out))[0], 0)
+            page = out.read_text(encoding="utf-8")
+        self.assertIn('<span data-l="en">No skill</span><span data-l="th">ไม่มีสกิล</span>', page)
+        # custom label in sample() ("No skill (baseline)") is still in i18n-diff
+        with Workspace() as ws:
+            (ws.root / "skill-eval.th.json").unlink()
+            todo = json.loads(run("i18n-diff", str(ws.json))[1])
+            self.assertIn("arm.none", {item["key"] for item in todo})
+
+    def test_builtin_thai_for_standard_gate_reasons_and_fallback_for_unknown(self):
+        standard_reasons = [
+            ("new arm fails: eval 1 full, eval 8 short",
+             "ฝั่งเวอร์ชันใหม่ไม่ผ่าน: เคส 1 แบบเต็ม, เคส 8 แบบสั้น"),
+            ("new arm has no graded run for: eval 2 thai_typo (errored or not run)",
+             "ฝั่งเวอร์ชันใหม่ไม่มีผลการตรวจสำหรับ: เคส 2 ไทยพิมพ์ผิด (เกิดข้อผิดพลาดหรือยังไม่ได้รัน)"),
+            ("old arm is incomplete, so new vs old cannot be checked",
+             "ฝั่งเวอร์ชันเก่าไม่ครบ จึงเทียบเวอร์ชันใหม่กับเวอร์ชันเก่าไม่ได้"),
+            ("none arm is incomplete, so new vs none cannot be checked",
+             "ฝั่งไม่มีสกิลไม่ครบ จึงเทียบเวอร์ชันใหม่กับไม่มีสกิลไม่ได้"),
+            ("every new-arm variant passes (24/24); old passes 14",
+             "เวอร์ชันใหม่ผ่านทุกรูปแบบ (24/24); เวอร์ชันเก่าผ่าน 14"),
+        ]
+        d = self._as_standard_old()
+        d["gate"]["reasons"] = [en for en, _ in standard_reasons] + ["custom policy gate failed"]
+        with Workspace() as ws:
+            (ws.root / "skill-eval.th.json").unlink()
+            ws.write(d)
+            todo = json.loads(run("i18n-diff", str(ws.json))[1])
+            gate_item = next((item for item in todo if item["key"] == "gate"), None)
+            self.assertIsNotNone(gate_item)
+            # Only the unknown reason (index 5) is requested by i18n-diff
+            self.assertEqual(gate_item["text"], {"5": "custom policy gate failed"})
+            out = ws.root / "o.html"
+            self.assertEqual(run("render", str(ws.json), "-o", str(out))[0], 0)
+            page = out.read_text(encoding="utf-8")
+            for en, th in standard_reasons:
+                self.assertEqual(se.builtin_gate_reason_th(en), th)
+            # Unknown reason falls back to English when absent from th.json
+            self.assertIn('<span data-l="en">custom policy gate failed</span><span data-l="th">custom policy gate failed</span>', page)
+            # Unknown reason uses th.json when provided
+            th_doc = {"gate": {"source_hash": gate_item["source_hash"], "text": {"5": "ไม่ผ่านเงื่อนไขนโยบายเฉพาะ"}}}
+            (ws.root / "skill-eval.th.json").write_text(json.dumps(th_doc, ensure_ascii=False), encoding="utf-8")
+            self.assertEqual(run("render", str(ws.json), "-o", str(out))[0], 0)
+            page2 = out.read_text(encoding="utf-8")
+            self.assertIn('<span data-l="en">custom policy gate failed</span><span data-l="th">ไม่ผ่านเงื่อนไขนโยบายเฉพาะ</span>', page2)
+
+    def test_check_text_translatable_once_per_case_reused_across_arms_and_checked_for_stale(self):
+        with Workspace() as ws:
+            (ws.root / "skill-eval.th.json").unlink()
+            todo = json.loads(run("i18n-diff", str(ws.json))[1])
+            by_key = {item["key"]: item for item in todo}
+            self.assertIn("eval.1.checks", by_key)
+            self.assertIn("eval.2.checks", by_key)
+            # 3 unique check texts in eval-1 (not duplicated across 6 runs)
+            self.assertEqual(len(by_key["eval.1.checks"]["text"]), 3)
+            self.assertEqual(by_key["eval.1.checks"]["text"]["0"], "The output says the pages were OCR'd")
+            # Translate eval.1.checks and render: Thai text appears in both none and new arm runs
+            th_doc = {
+                "eval.1.checks": {
+                    "source_hash": by_key["eval.1.checks"]["source_hash"],
+                    "text": {
+                        "0": "ผลลัพธ์ระบุว่าหน้าเอกสารผ่าน OCR แล้ว",
+                        "1": "สรุประบุชื่อเอกสาร",
+                        "2": "ผลลัพธ์มีหัวข้อย่อยไม่เกิน 5 ข้อ",
+                    },
+                }
+            }
+            (ws.root / "skill-eval.th.json").write_text(json.dumps(th_doc, ensure_ascii=False), encoding="utf-8")
+            out = ws.root / "o.html"
+            self.assertEqual(run("render", str(ws.json), "-o", str(out))[0], 0)
+            page = out.read_text(encoding="utf-8")
+            # Reused in both arms (eval-1 has 6 graded runs: 3 none + 3 new)
+            self.assertGreaterEqual(page.count("ผลลัพธ์ระบุว่าหน้าเอกสารผ่าน OCR แล้ว"), 2)
+            # English view still has original English check text
+            self.assertIn('<span data-l="en">The output says the pages were OCR&#x27;d</span><span data-l="th">ผลลัพธ์ระบุว่าหน้าเอกสารผ่าน OCR แล้ว</span>', page)
+            # Changing check text across the case's grading files marks eval.1.checks stale
+            for g_path in (ws.root / "eval-1").rglob("grading.json"):
+                g_doc = json.loads(g_path.read_text(encoding="utf-8"))
+                g_doc["expectations"][0]["text"] = "The output mentions OCR explicitly"
+                g_path.write_text(json.dumps(g_doc, ensure_ascii=False), encoding="utf-8")
+            todo_after = json.loads(run("i18n-diff", str(ws.json))[1])
+            stale_entry = next((item for item in todo_after if item["key"] == "eval.1.checks"), None)
+            self.assertIsNotNone(stale_entry)
+            self.assertEqual(stale_entry["status"], "stale")
+
+    def test_older_th_file_without_checks_still_validates_and_renders(self):
+        with Workspace() as ws:
+            th_path = ws.root / "skill-eval.th.json"
+            th_doc = json.loads(th_path.read_text(encoding="utf-8"))
+            th_doc.pop("eval.1.checks", None)
+            th_doc.pop("eval.2.checks", None)
+            th_path.write_text(json.dumps(th_doc, ensure_ascii=False), encoding="utf-8")
+            code, _, err = run("validate", str(ws.json))
+            self.assertEqual(code, 0, err)
+            self.assertIn("th-missing", err)
+            out = ws.root / "o.html"
+            self.assertEqual(run("render", str(ws.json), "-o", str(out))[0], 0)
+            page = out.read_text(encoding="utf-8")
+            # Falls back to English check text
+            self.assertIn('<span data-l="th">The output says the pages were OCR&#x27;d</span>', page)
+
+    def test_thai_view_has_original_log_note_and_keeps_logs_verbatim(self):
+        with Workspace() as ws:
+            out = ws.root / "o.html"
+            self.assertEqual(run("render", str(ws.json), "-o", str(out))[0], 0)
+            page = out.read_text(encoding="utf-8")
+        self.assertIn('class="muted se-log-note" data-l="th"', page)
+        self.assertIn("บันทึกต้นฉบับ", page)
+        # Prompts, tool calls and grader evidence remain verbatim
+        self.assertIn("never mentions OCR", page)
+        self.assertIn("skill/SKILL.md", page)
+
+
+class Part2EasierToReadTests(unittest.TestCase):
+    def test_consecutive_tool_calls_fold_into_closed_summary_with_plain_lines_and_no_folder_paths(self):
+        transcript = "\n".join([
+            "# Transcript", "",
+            "## Prompt", "", "Check the repo.", "",
+            "## Tool call: Glob", "", '```json\n{"pattern": "**/SKILL.md", "path": "C:\\\\Users\\\\dev\\\\deep\\\\folder"}\n```', "",
+            "## Tool result", "", "```\nskill/SKILL.md\n```", "",
+            "## Tool call: Read", "", '```json\n{"file_path": "C:\\\\Users\\\\dev\\\\deep\\\\folder\\\\skill\\\\SKILL.md"}\n```', "",
+            "## Tool result", "", "```\n# skill\n```", "",
+            "## Tool call: Grep", "", '```json\n{"pattern": "devbench", "path": "C:\\\\Users\\\\dev\\\\deep\\\\folder\\\\skill"}\n```', "",
+            "## Tool result", "", "```\nSKILL.md:1:devbench\n```", "",
+            "## Tool call: Write", "", '```json\n{"file_path": "outputs/answer.md", "content": "hi"}\n```', "",
+            "## Tool result", "", "```\nok\n```", "",
+            "## Tool call: mcp__github__list_issues", "", '```json\n{"repo": "demo"}\n```', "",
+            "## Tool result", "", "```\n[]\n```", "",
+            "## Tool call: Bash", "", '```json\n{"command": "pytest", "description": "Run unit tests"}\n```', "",
+            "## Tool result", "", "```\n1 passed\n```", "",
+            "## Assistant", "", "Done.", "",
+        ])
+        with Workspace() as ws:
+            (ws.root / "eval-1" / "new" / "run-1" / "transcript.md").write_text(transcript, encoding="utf-8")
+            (ws.root / "eval-1" / "new" / "run-1" / "grading.json").write_text(
+                json.dumps({"expectations": [{"text": "ok", "passed": True, "evidence": "ok"}]}), encoding="utf-8")
+            out = ws.root / "o.html"
+            self.assertEqual(run("render", str(ws.json), "-o", str(out))[0], 0)
+            page = out.read_text(encoding="utf-8")
+        self.assertIn('<details class="se-tools"><summary>', page)
+        self.assertNotIn('<details class="se-tools" open>', page)
+        self.assertIn("Used 6 tools · search 2 · read 1 · write 1 · MCP 1 · command 1", page)
+        self.assertIn("ใช้เครื่องมือ 6 ครั้ง · ค้นหา 2 · อ่านไฟล์ 1 · เขียนไฟล์ 1 · MCP 1 · รันคำสั่ง 1", page)
+        # Check tool call summaries use plain words and omit folder paths
+        tool_summaries = re.findall(r'<details class="se-tool"><summary>(.*?)</summary>', page)
+        self.assertTrue(tool_summaries)
+        joined = "\n".join(tool_summaries)
+        self.assertIn("Read SKILL.md", joined)
+        self.assertIn("อ่านไฟล์ SKILL.md", joined)
+        self.assertIn("Write answer.md", joined)
+        self.assertIn("เขียนไฟล์ answer.md", joined)
+        self.assertIn("MCP github: list_issues", joined)
+        self.assertIn("Run unit tests", joined)
+        self.assertNotIn("deep", joined)
+        # Full recorded input is still inside <pre class="se-pre">
+        self.assertIn("deep\\\\folder\\\\skill\\\\SKILL.md", page)
+
+    def test_user_bubble_shows_real_task_first_and_folds_skill_eval_wrapper(self):
+        transcript = "\n".join([
+            "# Transcript", "",
+            "## Prompt", "",
+            "Before starting, read skill/SKILL.md and follow it for this task.",
+            "Task: Summarize the scanned PDF in 5 bullets.",
+            "Input files are in the folder inputs/.",
+            "Save every output file to the folder outputs/.",
+            "When finished, reply with a short summary of what you produced.", "",
+            "## Assistant", "", "Done.", "",
+        ])
+        with Workspace() as ws:
+            (ws.root / "eval-1" / "new" / "run-1" / "transcript.md").write_text(transcript, encoding="utf-8")
+            (ws.root / "eval-1" / "new" / "run-1" / "grading.json").write_text(
+                json.dumps({"expectations": [{"text": "ok", "passed": True, "evidence": "ok"}]}), encoding="utf-8")
+            out = ws.root / "o.html"
+            self.assertEqual(run("render", str(ws.json), "-o", str(out))[0], 0)
+            page = out.read_text(encoding="utf-8")
+        case1 = page.split('id="case-1"', 1)[1].split('id="case-2"', 1)[0]
+        new_run1 = case1.split("New version", 1)[1].split('<details class="se-run"', 1)[1]
+        user_msg = new_run1.split('<div class="se-msg user">', 1)[1].split('<div class="se-msg assistant">', 1)[0]
+        self.assertIn('<div class="se-text">Summarize the scanned PDF in 5 bullets.</div>', user_msg)
+        self.assertIn('<details class="se-prompt-wrap"><summary>', user_msg)
+        self.assertNotIn('<details class="se-prompt-wrap" open>', user_msg)
+        self.assertLess(user_msg.index("Summarize the scanned PDF in 5 bullets."), user_msg.index('<details class="se-prompt-wrap">'))
+        self.assertIn("Before starting, read skill/SKILL.md", user_msg)
+
+    def test_grading_pass_evidence_collapsed_and_fail_evidence_open(self):
+        with Workspace() as ws:
+            out = ws.root / "o.html"
+            self.assertEqual(run("render", str(ws.json), "-o", str(out))[0], 0)
+            page = out.read_text(encoding="utf-8")
+        # eval-1/new/run-1 has 2 fails (open) and 1 pass ("The output has at most 5 bullet points", closed)
+        case1 = page.split('id="case-1"', 1)[1].split('id="case-2"', 1)[0]
+        new_run1 = case1.split("New version", 1)[1].split('<details class="se-run"', 1)[1].split("</details>\n<details class=\"se-run\"", 1)[0]
+        self.assertIn('<details class="se-grade" open><summary class="se-grade-line">', new_run1)
+        self.assertIn('<details class="se-grade"><summary class="se-grade-line">', new_run1)
+        # Specifically: fail check is open, pass check is closed
+        fail_block = new_run1.split("The output says the pages were OCR", 1)[0].rsplit("<details", 1)[1]
+        self.assertTrue(fail_block.startswith(' class="se-grade" open>'))
+        pass_block = new_run1.split("The output has at most 5 bullet points", 1)[0].rsplit("<details", 1)[1]
+        self.assertTrue(pass_block.startswith(' class="se-grade">'))
+
+    def test_chat_alignment_and_spacing_css(self):
+        with Workspace() as ws:
+            out = ws.root / "o.html"
+            self.assertEqual(run("render", str(ws.json), "-o", str(out))[0], 0)
+            page = out.read_text(encoding="utf-8")
+        self.assertIn(".se-msg.assistant { align-self: flex-start;", page)
+        self.assertIn(".se-msg.user { align-self: flex-end;", page)
+        self.assertIn(".se-tools { align-self: flex-start;", page)
+
+    def test_no_folder_paths_in_glob_grep_or_bash_call_summaries(self):
+        transcript = "\n".join([
+            "# Transcript", "",
+            "## Prompt", "", "Check paths.", "",
+            "## Tool call: Glob", "", '```json\n{"pattern": "C:/Users/nataphan/dev-flow/skills/dev-flow/rules.md"}\n```', "",
+            "## Tool result", "", "```\nrules.md\n```", "",
+            "## Tool call: Glob", "", '```json\n{"pattern": "C:\\\\Users\\\\nataphan\\\\work\\\\readme-typo-fix\\\\**"}\n```', "",
+            "## Tool result", "", "```\nok\n```", "",
+            "## Tool call: Glob", "", '```json\n{"pattern": "/home/alice/projects/app/src/*.py"}\n```', "",
+            "## Tool result", "", "```\nok\n```", "",
+            "## Tool call: Grep", "", '```json\n{"pattern": "C:/Users/nataphan/secret/config.yml", "path": "/var/app/src"}\n```', "",
+            "## Tool result", "", "```\nok\n```", "",
+            "## Tool call: Bash", "", '```json\n{"command": "python /home/alice/secret/run.py C:\\\\Users\\\\nataphan\\\\work\\\\in.json"}\n```', "",
+            "## Tool result", "", "```\nok\n```", "",
+            "## Assistant", "", "Done.", "",
+        ])
+        with Workspace() as ws:
+            (ws.root / "eval-1" / "new" / "run-1" / "transcript.md").write_text(transcript, encoding="utf-8")
+            (ws.root / "eval-1" / "new" / "run-1" / "grading.json").write_text(
+                json.dumps({"expectations": [{"text": "ok", "passed": True, "evidence": "ok"}]}), encoding="utf-8")
+            out = ws.root / "o.html"
+            self.assertEqual(run("render", str(ws.json), "-o", str(out))[0], 0)
+            page = out.read_text(encoding="utf-8")
+        case1 = page.split('id="case-1"', 1)[1].split('id="case-2"', 1)[0]
+        new_run1 = case1.split("New version", 1)[1].split('<details class="se-run"', 1)[1].split('</details>\n<details class="se-run"', 1)[0]
+        tool_sums = re.findall(r'<details class="se-tool"><summary>(.*?)</summary>', new_run1)
+        joined = "\n".join(tool_sums)
+        self.assertIn("Find files (rules.md)", joined)
+        self.assertIn("Find files (readme-typo-fix/**)", joined)
+        self.assertIn("Find files (src/*.py)", joined)
+        for leak in ("Users", "nataphan", "/home/alice", "/var/app", "C:/", "C:\\"):
+            self.assertNotIn(leak, joined, f"folder path leaked into tool summary: {joined}")
+
+    def test_truncated_write_tool_args_still_show_filename(self):
+        truncated = '{"file_path": "outputs/devbench-commands-check.md", "content": "' + ("x" * 200)
+        transcript = "\n".join([
+            "# Transcript", "",
+            "## Prompt", "", "Write file.", "",
+            "## Tool call: Write", "", f"```json\n{truncated}\n```", "",
+            "## Tool result", "", "```\nok\n```", "",
+            "## Assistant", "", "Done.", "",
+        ])
+        with Workspace() as ws:
+            (ws.root / "eval-1" / "new" / "run-1" / "transcript.md").write_text(transcript, encoding="utf-8")
+            (ws.root / "eval-1" / "new" / "run-1" / "grading.json").write_text(
+                json.dumps({"expectations": [{"text": "ok", "passed": True, "evidence": "ok"}]}), encoding="utf-8")
+            out = ws.root / "o.html"
+            self.assertEqual(run("render", str(ws.json), "-o", str(out))[0], 0)
+            page = out.read_text(encoding="utf-8")
+        self.assertIn("Write devbench-commands-check.md", page)
+        self.assertIn("เขียนไฟล์ devbench-commands-check.md", page)
+
+    def test_grade_line_keeps_badge_column_and_does_not_wrap_text_below_badge(self):
+        with Workspace() as ws:
+            out = ws.root / "o.html"
+            self.assertEqual(run("render", str(ws.json), "-o", str(out))[0], 0)
+            page = out.read_text(encoding="utf-8")
+        self.assertIn(".se-grade-line { display: flex; flex-wrap: nowrap;", page)
+        self.assertIn(".se-grade-line .badge { flex: none; }", page)
+
+
+class Part3CapabilityOverviewTests(unittest.TestCase):
+    def _case(self, cid, behavior, ref_arm, ref_states, new_states):
+        return {
+            "id": cid,
+            "behavior": behavior,
+            "regression": cid == 1,
+            "variants": {
+                v: {ref_arm: rs, "new": ns}
+                for v, rs, ns in zip(se.VARIANTS, ref_states, new_states)
+            },
+        }
+
+    def _render_cases(self, ref_arm, cases, verdict="block"):
+        d = sample()
+        d["reference"] = ref_arm
+        d["reference_reason"] = None if ref_arm == "old" else "new capability"
+        d["arms"][0]["arm"] = ref_arm
+        d["arms"][0]["label"] = "Old version (snapshot)" if ref_arm == "old" else "No skill"
+        d["evals"] = cases
+        d["runs"] = []
+        d["arms"][0]["errored_runs"] = 0
+        d["arms"][1]["errored_runs"] = 0
+        d["gate"] = {"verdict": verdict, "blocked_by": ["variant_failed"] if verdict == "block" else [], "reasons": ["new arm fails: eval 2 short"] if verdict == "block" else []}
+        with Workspace() as ws:
+            (ws.root / "skill-eval.th.json").unlink()
+            ws.write(d)
+            out = ws.root / "o.html"
+            code, _, err = run("render", str(ws.json), "-o", str(out))
+            self.assertEqual(code, 0, err)
+            return out.read_text(encoding="utf-8")
+
+    def test_headline_counts_and_all_now_and_compared_states_with_old_ref(self):
+        cases = [
+            # 1: all pass now, 0 before -> Can do / ทำได้ ; New / ทำได้เพิ่ม
+            self._case(1, "do thing one", "old", ("fail", "fail", "fail"), ("pass", "pass", "pass")),
+            # 2: 2 of 3 pass now, 0 before -> Not every time (2 of 3) / ได้ 2 จาก 3 ครั้ง ; New, not every time / ทำได้เพิ่ม แต่ยังไม่ครบ
+            self._case(2, "do thing two", "old", ("fail", "fail", "fail"), ("pass", "pass", "fail")),
+            # 3: all pass now, 1 before -> Can do / ทำได้ ; Better / ดีขึ้น
+            self._case(3, "do thing three", "old", ("pass", "fail", "fail"), ("pass", "pass", "pass")),
+            # 4: all pass now, all pass before -> Can do / ทำได้ ; Same / เท่าเดิม
+            self._case(4, "do thing four", "old", ("pass", "pass", "pass"), ("pass", "pass", "pass")),
+            # 5: 0 pass now, 2 before -> Cannot do / ยังทำไม่ได้ ; Worse / แย่ลง
+            self._case(5, "do thing five", "old", ("pass", "pass", "fail"), ("fail", "fail", "fail")),
+            # 6: missing run in new -> Inconclusive / ยังสรุปไม่ได้ ; Cannot compare / เทียบไม่ได้
+            self._case(6, "do thing six", "old", ("pass", "pass", "pass"), ("pass", "pass", "missing")),
+            # 7: errored run in ref, all pass in new -> Can do / ทำได้ ; Cannot compare / เทียบไม่ได้
+            self._case(7, "do thing seven", "old", ("pass", "error", "pass"), ("pass", "pass", "pass")),
+        ]
+        page = self._render_cases("old", cases, verdict="block")
+        # Headline: cases 1, 3, 4, 7 all-pass in new -> 4 of 7
+        self.assertIn("The AI can now do 4 of 7 things", page)
+        self.assertIn("ตอนนี้ AI ทำได้ 4 จาก 7 เรื่อง", page)
+        # Table headers for old ref
+        self.assertIn("What the AI can do", page)
+        self.assertIn("สิ่งที่ AI ทำได้", page)
+        self.assertIn("Compared with before", page)
+        self.assertIn("เทียบกับก่อนแก้", page)
+        # Now states
+        self.assertIn("✓ ทำได้", page)
+        self.assertIn("△ ได้ 2 จาก 3 ครั้ง", page)
+        self.assertIn("✗ ยังทำไม่ได้", page)
+        self.assertIn("ยังสรุปไม่ได้", page)
+        # Compared states
+        self.assertIn("ทำได้เพิ่ม", page)
+        self.assertIn("ทำได้เพิ่ม แต่ยังไม่ครบ", page)
+        self.assertIn("ดีขึ้น", page)
+        self.assertIn("เท่าเดิม", page)
+        self.assertIn("แย่ลง", page)
+        self.assertIn("เทียบไม่ได้", page)
+        # Keyboard-accessible link to case below
+        self.assertIn('class="se-cap-link" href="#case-1"', page)
+        # Verdict comes after capability table, and goal/models come lower in small meta block
+        self.assertLess(page.index('class="se-cap-table"'), page.index('class="se-verdict-line'))
+        self.assertLess(page.index('class="se-verdict-line'), page.index('class="se-meta-foot"'))
+
+    def test_reference_none_uses_no_skill_column_header(self):
+        cases = [
+            self._case(1, "scan a pdf", "none", ("fail", "fail", "fail"), ("pass", "pass", "pass")),
+        ]
+        page = self._render_cases("none", cases, verdict="pass")
+        self.assertIn("The AI can now do 1 of 1 thing", page)
+        self.assertIn("ตอนนี้ AI ทำได้ 1 จาก 1 เรื่อง", page)
+        self.assertIn("Compared with no skill", page)
+        self.assertIn("เทียบกับไม่มีสกิล", page)
+
+    def test_red_badge_only_on_failing_or_worse_cases_never_on_pass_or_inconclusive(self):
+        cases = [
+            self._case(1, "all good", "old", ("pass", "pass", "pass"), ("pass", "pass", "pass")),
+            self._case(2, "incomplete new", "old", ("pass", "pass", "pass"), ("pass", "error", "pass")),
+        ]
+        page = self._render_cases("old", cases, verdict="inconclusive")
+        cap_table = page.split('class="se-cap-table"', 1)[1].split("</table>", 1)[0]
+        self.assertNotIn("se-cap-fail", cap_table)
+        self.assertNotIn("se-cap-partial", cap_table)
+        self.assertNotIn("se-cmp-worse", cap_table)
+
+
+class Part4PlainVerdictTests(unittest.TestCase):
+    def _case(self, cid, behavior, ref_arm, ref_states, new_states):
+        return {
+            "id": cid,
+            "behavior": behavior,
+            "regression": cid == 1,
+            "variants": {
+                v: {ref_arm: rs, "new": ns}
+                for v, rs, ns in zip(se.VARIANTS, ref_states, new_states)
+            },
+        }
+
+    def _render_state(self, ref_arm, cases, gate, th_doc=None):
+        d = sample()
+        d["reference"] = ref_arm
+        d["reference_reason"] = None if ref_arm == "old" else "new capability"
+        d["arms"][0]["arm"] = ref_arm
+        d["arms"][0]["label"] = "Old version (snapshot)" if ref_arm == "old" else "No skill"
+        d["evals"] = cases
+        d["runs"] = []
+        d["arms"][0]["errored_runs"] = 0
+        d["arms"][1]["errored_runs"] = 0
+        d["gate"] = gate
+        with Workspace() as ws:
+            if th_doc is None:
+                (ws.root / "skill-eval.th.json").unlink()
+            else:
+                (ws.root / "skill-eval.th.json").write_text(json.dumps(th_doc, ensure_ascii=False), encoding="utf-8")
+            ws.write(d)
+            out = ws.root / "o.html"
+            code, _, err = run("render", str(ws.json), "-o", str(out))
+            self.assertEqual(code, 0, err)
+            return out.read_text(encoding="utf-8")
+
+    def test_blocked_single_case_uses_plain_sentence_case_link_and_no_repetition(self):
+        cases = [
+            self._case(1, "check tools before starting", "old", ("fail", "fail", "fail"), ("pass", "fail", "pass")),
+        ]
+        page = self._render_state(
+            "old", cases,
+            {"verdict": "block", "blocked_by": ["variant_failed"], "reasons": ["new arm fails: eval 1 short"]},
+            th_doc={"eval.1": {"source_hash": se.source_hash({"behavior": "check tools before starting"}),
+                               "text": {"behavior": "เช็กเครื่องมือก่อนเริ่มงาน"}}},
+        )
+        head = page.split('id="se-head"', 1)[1].split("</section>", 1)[0]
+        self.assertIn("ยังปล่อยใช้ไม่ได้", head)
+        self.assertIn('href="#case-1"', head)
+        self.assertIn("เช็กเครื่องมือก่อนเริ่มงาน", head)
+        self.assertIn("พลาดตอนสั่งแบบสั้น", head)
+        self.assertIn("Not ready to ship", head)
+        self.assertNotIn("ถูกบล็อกเพราะ", head)
+        self.assertNotIn("Blocked by", head)
+        self.assertNotIn("ประตูตรวจ", head)
+
+    def test_blocked_several_cases_renders_short_list_with_links(self):
+        cases = [
+            self._case(1, "first job", "old", ("pass", "pass", "pass"), ("fail", "pass", "fail")),
+            self._case(2, "second job", "old", ("pass", "pass", "pass"), ("pass", "fail", "pass")),
+        ]
+        page = self._render_state(
+            "old", cases,
+            {"verdict": "block", "blocked_by": ["variant_failed"], "reasons": ["new arm fails: eval 1 full, eval 1 thai_typo, eval 2 short"]},
+        )
+        verdict = page.split('class="se-verdict-line', 1)[1].split('class="se-meta-foot"', 1)[0]
+        self.assertIn("Not ready to ship", verdict)
+        self.assertIn("ยังปล่อยใช้ไม่ได้", verdict)
+        self.assertIn('<ul class="se-verdict-list">', verdict)
+        self.assertIn('href="#case-1"', verdict)
+        self.assertIn('href="#case-2"', verdict)
+
+    def test_passed_uses_plain_sentence(self):
+        cases = [
+            self._case(1, "first job", "old", ("fail", "fail", "fail"), ("pass", "pass", "pass")),
+        ]
+        page = self._render_state(
+            "old", cases,
+            {"verdict": "pass", "blocked_by": [], "reasons": ["every new-arm variant passes (3/3); old passes 0"]},
+        )
+        head = page.split('id="se-head"', 1)[1].split("</section>", 1)[0]
+        self.assertIn("ปล่อยใช้ได้", head)
+        self.assertIn("ทำได้ครบทุกเรื่อง", head)
+        self.assertIn("Ready to ship", head)
+        self.assertNotIn("เหตุผล", head)
+
+    def test_inconclusive_new_arm_missing_and_reference_incomplete(self):
+        cases_new = [
+            self._case(1, "first job", "old", ("pass", "pass", "pass"), ("pass", "error", "pass")),
+        ]
+        page_new = self._render_state(
+            "old", cases_new,
+            {"verdict": "inconclusive", "blocked_by": [], "reasons": ["new arm has no graded run for: eval 1 short (errored or not run)"]},
+        )
+        head_new = page_new.split('id="se-head"', 1)[1].split("</section>", 1)[0]
+        self.assertIn("ยังสรุปไม่ได้", head_new)
+        self.assertIn("เวอร์ชันใหม่", head_new)
+        self.assertIn("Cannot decide yet", head_new)
+        self.assertNotIn("เหตุผล", head_new)
+
+        cases_ref = [
+            self._case(1, "first job", "old", ("pass", "missing", "pass"), ("pass", "pass", "pass")),
+        ]
+        page_ref = self._render_state(
+            "old", cases_ref,
+            {"verdict": "inconclusive", "blocked_by": [], "reasons": ["old arm is incomplete, so new vs old cannot be checked"]},
+        )
+        head_ref = page_ref.split('id="se-head"', 1)[1].split("</section>", 1)[0]
+        self.assertIn("ยังสรุปไม่ได้", head_ref)
+        self.assertIn("เวอร์ชันเก่า", head_ref)
+        self.assertIn("old-version runs", head_ref)
+        self.assertNotIn("เหตุผล", head_ref)
+
+    def test_unknown_reason_is_shown_and_not_dropped(self):
+        cases = [
+            self._case(1, "first job", "old", ("pass", "pass", "pass"), ("pass", "pass", "pass")),
+        ]
+        page = self._render_state(
+            "old", cases,
+            {"verdict": "inconclusive", "blocked_by": [],
+             "reasons": ["custom compliance sign-off missing"]},
+        )
+        head = page.split('id="se-head"', 1)[1].split("</section>", 1)[0]
+        # Unknown reason must still be shown, never dropped
+        self.assertIn("custom compliance sign-off missing", head)
+
+    def test_verdict_stacks_sentence_below_badge_on_narrow_screens(self):
+        with Workspace() as ws:
+            out = ws.root / "o.html"
+            self.assertEqual(run("render", str(ws.json), "-o", str(out))[0], 0)
+            page = out.read_text(encoding="utf-8")
+        self.assertIn(".se-verdict-line { flex-direction: column; align-items: flex-start; gap: 6px; }", page)
+        self.assertIn(".se-verdict-body { flex: 0 0 auto; width: 100%; }", page)
+
+
+class ReviewRound1FixTests(unittest.TestCase):
+    def _case(self, cid, behavior, ref_arm, ref_states, new_states):
+        return {
+            "id": cid,
+            "behavior": behavior,
+            "regression": cid == 1,
+            "variants": {
+                v: {ref_arm: rs, "new": ns}
+                for v, rs, ns in zip(se.VARIANTS, ref_states, new_states)
+            },
+        }
+
+    def test_r1_1_partial_verdict_is_refused_with_clear_message(self):
+        d = sample()
+        d["gate"] = {
+            "verdict": "partial",
+            "blocked_by": [],
+            "reasons": ["filtered run (3 of 6 case x variant cells): not a release gate; finish with one full run"],
+        }
+        found = codes(d)
+        self.assertIn("gate-verdict", found)
+        msg = found["gate-verdict"].message.lower()
+        self.assertIn("filtered", msg)
+        self.assertIn("not rendered", msg)
+        self.assertIn("full run", msg)
+
+    def test_r1_2_stale_reordered_checks_and_changed_behavior_fall_back_to_english(self):
+        with Workspace() as ws:
+            # Reorder checks in eval-1 grading files so eval.1.checks becomes stale
+            for g_path in (ws.root / "eval-1").rglob("grading.json"):
+                g_doc = json.loads(g_path.read_text(encoding="utf-8"))
+                g_doc["expectations"].reverse()
+                g_path.write_text(json.dumps(g_doc, ensure_ascii=False), encoding="utf-8")
+            # Change behavior of eval-1 so eval.1 becomes stale
+            d = sample()
+            d["evals"][0]["behavior"] = "handles rotated scanned pages"
+            ws.write(d)
+            code, _, err = run("validate", str(ws.json))
+            self.assertEqual(code, 0, err)
+            self.assertIn("th-stale", err)
+            out = ws.root / "o.html"
+            self.assertEqual(run("render", str(ws.json), "-o", str(out))[0], 0)
+            page = out.read_text(encoding="utf-8")
+        # Stale Thai behavior must NOT appear in capability table, verdict, or case-1 (goal is not stale)
+        cap_and_verdict = page.split('class="se-cap-table"', 1)[1].split('class="se-meta-foot"', 1)[0]
+        self.assertNotIn("จัดการหน้าสแกนได้", cap_and_verdict)
+        self.assertIn('<span data-l="th">handles rotated scanned pages</span>', cap_and_verdict)
+        self.assertIn('<a class="se-cap-link" href="#case-1">handles rotated scanned pages</a>', cap_and_verdict)
+        # Stale Thai check texts for eval.1 must NOT appear (must fall back to English)
+        self.assertNotIn("ผลลัพธ์ระบุว่าหน้าเอกสารผ่าน OCR แล้ว", page)
+        self.assertNotIn("สรุประบุชื่อเอกสาร", page)
+        # Fresh Thai for eval.2 still renders
+        self.assertIn("ยังคงรูปแบบสรุปพื้นฐานไว้", page)
+
+    def test_r1_3_inconsistent_pass_verdict_never_says_ready_to_ship(self):
+        d = sample()
+        d["gate"] = {"verdict": "pass", "blocked_by": [], "reasons": []}
+        # sample() has eval 1 full new = fail
+        with Workspace() as ws:
+            ws.write(d)
+            out = ws.root / "o.html"
+            self.assertEqual(run("render", str(ws.json), "-o", str(out))[0], 0)
+            page = out.read_text(encoding="utf-8")
+        head = page.split('id="se-head"', 1)[1].split("</section>", 1)[0]
+        self.assertNotIn("Ready to ship", head)
+        self.assertNotIn("ปล่อยใช้ได้", head)
+        self.assertNotIn("all cases pass", head)
+        self.assertNotIn("ทำได้ครบทุกเรื่อง", head)
+        self.assertIn("contradicts itself", head)
+        self.assertIn("ผลขัดแย้งกันเอง", head)
+        self.assertIn('href="#case-1"', head)
 
 
 if __name__ == "__main__":

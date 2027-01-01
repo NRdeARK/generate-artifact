@@ -21,11 +21,31 @@
 .se-gate { border-width: 2px; }
 .se-gate .badge { font-size: 14px; padding: 4px 12px; }
 .se-gate ul, .se-errored ul { margin: 4px 0 0; padding-left: 20px; }
+.se-verdict-line { margin: 8px 0 10px; padding: 8px 12px; border-radius: 6px; border: 1px solid var(--border); border-left-width: 4px; background: var(--surface-alt); color: var(--fg); font-size: 14px; font-weight: 600; }
+.se-verdict-pass { border-left-color: var(--pass-bd); }
+.se-verdict-block { border-left-color: var(--block-bd); }
+.se-verdict-inconclusive { border-left-color: var(--inconclusive-bd); }
 .se-sub { margin: 14px 0 6px; font-size: 13px; font-weight: 600; }
 .se-ef { margin: 10px 0 0; font-size: 13px; }
-.se-pairs { display: inline-grid; grid-template-columns: max-content auto; gap: 4px 8px; align-items: center; }
+.se-stack .badge, .se-pairs .badge { white-space: nowrap; overflow-wrap: normal; word-break: normal; }
+.se-pairs { display: inline-grid; grid-template-columns: max-content max-content; gap: 4px 8px; align-items: center; }
 .se-pair { display: contents; }
-.se-arm { font-size: 11px; color: var(--fg-muted); font-family: var(--font-mono); }
+.se-arm { font-size: 11px; color: var(--fg-muted); font-family: var(--font-mono); white-space: nowrap; }
+.se-before-tag { background: var(--surface-alt); border-color: var(--unchanged-bd); color: var(--fg-muted); font-weight: 500; text-transform: none; letter-spacing: 0.02em; margin-left: 6px; vertical-align: middle; }
+.se-chip-old { background: var(--surface-alt); border-color: var(--unchanged-bd); color: var(--fg-muted); font-weight: 500; }
+.se-chip-old::before { margin-right: 3px; font-weight: 600; }
+.se-old-pass { border-style: solid; }
+.se-old-pass::before { content: "\2713"; }
+.se-old-fail { border-style: dashed; }
+.se-old-fail::before { content: "\2013"; }
+.se-old-error { border-style: dotted; }
+.se-old-error::before { content: "!"; }
+.se-old-missing { border-style: dashed; }
+.se-old-missing::before { content: "?"; }
+.se-row-old { color: var(--fg-muted); }
+.se-group-old { opacity: 0.85; }
+.se-group-old .se-run { background: var(--surface-alt); }
+.se-matrix-note { margin: 2px 0 6px; font-size: 12px; color: var(--fg-muted); }
 .se-case { border: 2px solid var(--border); border-top: 4px solid var(--fg-muted); padding: 0; overflow: hidden; }
 .se-case-head { background: var(--surface-alt); padding: 12px 16px; font-size: 16px; font-weight: 600; cursor: pointer; }
 .se-case[open] > .se-case-head { border-bottom: 1px solid var(--border); }
@@ -157,6 +177,7 @@
 <section class="card se-head se-gate se-gate-{{verdict}}" id="se-head" role="status">
   <div class="lbl">{{ui:se_page_title}}</div>
   <h2>{{name}} {{mode}}</h2>
+  {{verdict_line}}
   <div>{{goal}}</div>
   <dl class="se-meta">
     <dt>{{ui:se_reference}}</dt><dd>{{reference}}{{reason}}</dd>
@@ -167,6 +188,9 @@
   <p><strong>{{ui:se_gate}}:</strong> <span class="badge {{chip}}">{{label}}</span></p>
   {{blocked}}{{reasons}}
 </section>
+<!--/part-->
+<!--part:verdict_line-->
+<p class="se-verdict-line se-verdict-{{verdict}}">{{text}}</p>
 <!--/part-->
 <!--part:reason-->
 <div class="muted"><strong>{{ui:se_ref_reason}}:</strong> {{reason}}</div>
@@ -180,6 +204,7 @@
   <div class="se-sub">{{ui:se_arms_title}}</div>
   {{arms}}
   <div class="se-sub">{{ui:se_matrix_title}}</div>
+  {{matrix_note}}
   {{matrix}}
   {{errored}}
   <p class="muted se-ef">{{ui:se_error_vs_fail}}</p>
@@ -201,7 +226,7 @@
 </details>
 <!--/part-->
 <!--part:run_group-->
-<div class="se-group"><h4>{{arm}}</h4>{{runs}}</div>
+<div class="se-group{{cls}}"><h4>{{arm}}</h4>{{runs}}</div>
 <!--/part-->
 <!--part:run-->
 <details class="se-run"{{open_attr}}>

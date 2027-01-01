@@ -64,6 +64,8 @@ VERDICTS = ("pass", "block", "inconclusive")
 BLOCKED_BY = ("variant_failed",)
 RUN_STATUSES = ("graded", "error")
 CELL_CHIP = {"pass": "st-pass", "fail": "st-block", "error": "st-concern", "missing": "st-inconclusive"}
+OLD_CELL_CHIP = {"pass": "se-chip-old se-old-pass", "fail": "se-chip-old se-old-fail",
+                 "error": "se-chip-old se-old-error", "missing": "se-chip-old se-old-missing"}
 VERDICT_CHIP = {"pass": "st-pass", "block": "st-block", "inconclusive": "st-inconclusive"}
 
 
@@ -435,8 +437,13 @@ class SkillEvalSite(_Renderer):
     def chip(self, css, label_key, extra=""):
         return f'<span class="badge {css}{extra}">{self.ui(label_key)}</span>'
 
-    def cell_chip(self, state):
-        return self.chip(CELL_CHIP.get(state, "st-inconclusive"), f"se_cell_{state if state in CELLS else 'missing'}")
+    def cell_chip(self, state, muted=False):
+        key = state if state in CELLS else "missing"
+        css = OLD_CELL_CHIP[key] if muted else CELL_CHIP[key]
+        return self.chip(css, f"se_cell_{key}")
+
+    def before_tag(self):
+        return f'<span class="badge se-before-tag">{self.bi("before the change", "ก่อนแก้")}</span>'
 
     def arm_label(self, arm):
         return self.tx(f"arm.{arm.get('arm')}", "label") or esc(_s(arm.get("label")))
@@ -462,6 +469,62 @@ class SkillEvalSite(_Renderer):
         return self.part("long", snippet=esc(snippet), body=esc(text))
 
     # --- header and gate: one block
+    def _arm_counts(self, arm_name):
+        total = len(self.cases) * len(VARIANTS)
+        if total:
+            passed = sum(1 for c in self.cases for v in VARIANTS
+                         if _dict(_dict(c.get("variants")).get(v)).get(arm_name) == "pass")
+            return passed, total
+        arm = next((a for a in self.arms if a.get("arm") == arm_name), {})
+        return arm.get("variants_passed", 0), arm.get("variants_total", 0)
+
+    def _verdict_targets(self, verdict):
+        if verdict == "block":
+            wanted = ("fail",)
+        elif verdict == "inconclusive":
+            wanted = ("error", "missing")
+        else:
+            return []
+        hits = [(c.get("id"), v) for c in self.cases for v in VARIANTS
+                if _dict(_dict(c.get("variants")).get(v)).get("new") in wanted]
+        if verdict == "block" and not hits:
+            hits = [(c.get("id"), v) for c in self.cases for v in VARIANTS
+                    if _dict(_dict(c.get("variants")).get(v)).get("new") != "pass"]
+        return hits
+
+    def verdict_line(self):
+        d, gate = self.data, _dict(self.data.get("gate"))
+        verdict = gate.get("verdict") if gate.get("verdict") in VERDICTS else "inconclusive"
+        reference = d.get("reference") if d.get("reference") in ("none", "old") else None
+        new_p, new_t = self._arm_counts("new")
+        en_parts = [f"new {new_p}/{new_t}"]
+        th_parts = [f"ใหม่ {new_p}/{new_t}"]
+        if reference is not None:
+            ref_p, ref_t = self._arm_counts(reference)
+            en_parts.append(f"{reference} {ref_p}/{ref_t}")
+            th_ref = "เก่า" if reference == "old" else "ไม่มีสกิล"
+            th_parts.append(f"{th_ref} {ref_p}/{ref_t}")
+        hits = self._verdict_targets(verdict)
+        th_var = {"full": "แบบเต็ม", "short": "แบบสั้น", "thai_typo": "ไทยพิมพ์ผิด"}
+        if hits:
+            shown = hits[:3]
+            en_list = ", ".join(f"#{cid} {v}" for cid, v in shown)
+            th_list = ", ".join(f"#{cid} {th_var.get(v, v)}" for cid, v in shown)
+            if len(hits) > 3:
+                extra = len(hits) - 3
+                en_list += f" (+{extra} more)"
+                th_list += f" (+อีก {extra})"
+            en_gate = f"gate: {verdict} on {en_list}"
+            th_verb = {"block": "บล็อกที่", "inconclusive": "สรุปไม่ได้ที่"}.get(verdict, verdict)
+            th_gate = f"ประตูตรวจ: {th_verb} {th_list}"
+        else:
+            en_gate = f"gate: {verdict}"
+            th_verb = {"pass": "ผ่าน", "block": "บล็อก", "inconclusive": "สรุปไม่ได้"}[verdict]
+            th_gate = f"ประตูตรวจ: {th_verb}"
+        en_parts.append(en_gate)
+        th_parts.append(th_gate)
+        return self.part("verdict_line", verdict=verdict, text=self.bi(" · ".join(en_parts), " · ".join(th_parts)))
+
     def head_card(self):
         d, skill, gate = self.data, _dict(self.data.get("skill")), _dict(self.data.get("gate"))
         mode = skill.get("mode") if skill.get("mode") in MODES else "update"
@@ -472,6 +535,7 @@ class SkillEvalSite(_Renderer):
         blocked = "".join(f"<li>{self.ui('se_blocked_' + b) if b in BLOCKED_BY else esc(_s(b))}</li>" for b in _list(gate.get("blocked_by")))
         reasons = "".join(f"<li>{self.tx('gate', str(i), fmt=esc) or esc(_s(r))}</li>" for i, r in enumerate(_list(gate.get("reasons"))))
         return self.part("head", verdict=verdict, chip=VERDICT_CHIP[verdict], label=self.ui(f"se_verdict_{verdict}"),
+                         verdict_line=self.verdict_line(),
                          name=esc(_s(skill.get("name"))), mode=self.chip("", f"se_mode_{mode}"), goal=self.tx("goal", "goal", block=True),
                          reference=self.ui(f"se_ref_{reference}"), reason=self.part("reason", reason=reason) if reason else "",
                          runner=esc(_s(models.get("runner"))), grader=esc(_s(models.get("grader"))), generated=esc(_s(d.get("generated_at"))),
@@ -493,6 +557,7 @@ class SkillEvalSite(_Renderer):
         columns = ["se_col_arm", "se_col_variants", "se_col_graded", "se_col_errored", "se_col_pass_rate", "se_col_time", "se_col_tokens"]
         rows = []
         for arm in self.arms:
+            is_old = arm.get("arm") == "old"
             errored = arm.get("errored_runs") if isinstance(arm.get("errored_runs"), int) else 0
             err_html = f'<span class="badge st-concern">{errored}</span>' if errored else "0"
             vals = [("se_col_variants", f"{arm.get('variants_passed', '–')}/{arm.get('variants_total', '–')}"),
@@ -500,8 +565,13 @@ class SkillEvalSite(_Renderer):
                     ("se_col_pass_rate", esc(fmt_pct(arm.get("pass_rate")))), ("se_col_time", esc(fmt_num(arm.get("time_seconds"), "s"))),
                     ("se_col_tokens", esc(fmt_num(arm.get("tokens"), "", 0)))]
             label = self.arm_label(arm)
-            rows.append({"cells": [label] + [v for _, v in vals], "title": label, "badge": esc(f"{arm.get('variants_passed', '–')}/{arm.get('variants_total', '–')}"),
-                         "body": [(k, v) for k, v in vals[1:]], "flip": [(k, v) for k, v in vals]})
+            label_html = f"{label} {self.before_tag()}" if is_old else label
+            row_cls = "se-row-old" if is_old else ""
+            cells = [(label_html, row_cls)] + [(v, row_cls) for _, v in vals] if row_cls else [label_html] + [v for _, v in vals]
+            rows.append({"cells": cells, "title": label, "meta": self.before_tag() if is_old else "",
+                         "badge": esc(f"{arm.get('variants_passed', '–')}/{arm.get('variants_total', '–')}"),
+                         "body": [(k, v, row_cls) if row_cls else (k, v) for k, v in vals[1:]],
+                         "flip": [(k, v, row_cls) if row_cls else (k, v) for k, v in vals]})
         return self.table_set("se-arms", columns, rows)
 
     def matrix(self):
@@ -515,7 +585,12 @@ class SkillEvalSite(_Renderer):
 
             def pair(variant):
                 row = _dict(cell_map.get(variant))
-                return '<div class="se-pairs">' + "".join(f'<span class="se-pair"><span class="se-arm">{esc(_s(n))}</span>{self.cell_chip(row.get(n))}</span>' for n in names) + "</div>"
+                parts = []
+                for n in names:
+                    is_old = n == "old"
+                    cls = "se-pair se-pair-old" if is_old else "se-pair"
+                    parts.append(f'<span class="{cls}"><span class="se-arm">{esc(_s(n))}</span>{self.cell_chip(row.get(n), muted=is_old)}</span>')
+                return '<div class="se-pairs">' + "".join(parts) + "</div>"
 
             head = f'<strong>#{esc(str(case.get("id")))}</strong> {behavior}'
             rows.append({"cells": [(head + (" " + meta if meta else ""), "se-case")] + [pair(v) for v in VARIANTS], "title": f"#{esc(str(case.get('id')))}",
@@ -524,7 +599,9 @@ class SkillEvalSite(_Renderer):
         return self.table_set("se-matrix", columns, rows)
 
     def results_card(self):
-        return self.part("results", arms=self.arms_table(), matrix=self.matrix(), errored=self.errored_runs())
+        matrix_note = (f'<p class="se-matrix-note">{self.bi("old = before the change (muted; an old fail means the old version lacked the rule)", "old = ก่อนแก้ (สีอ่อน; ไม่ผ่านในฝั่งเก่าหมายถึงเวอร์ชันเก่ายังไม่มีกฎนี้)")}</p>'
+                       if self.data.get("reference") == "old" else "")
+        return self.part("results", arms=self.arms_table(), matrix_note=matrix_note, matrix=self.matrix(), errored=self.errored_runs())
 
     # --- cases: each run as a conversation with its grading
     def chat_turn(self, turn):
@@ -533,11 +610,11 @@ class SkillEvalSite(_Renderer):
             return self.part("tool", name=esc(turn["name"] or "?"), args=esc(short_args(turn["args"])), full=esc(turn["args"]), result=result)
         return self.part("msg", role=turn["role"], who=self.ui(f"se_chat_{turn['role']}"), body=self.text_block(turn["text"]))
 
-    def grade_item(self, item):
+    def grade_item(self, item, muted=False):
         text, passed, evidence, _turn = item
-        return self.part("grade_item", chip=self.cell_chip("pass" if passed else "fail"), text=esc(text), reason=self.text_block(evidence) if evidence.strip() else "")
+        return self.part("grade_item", chip=self.cell_chip("pass" if passed else "fail", muted=muted), text=esc(text), reason=self.text_block(evidence) if evidence.strip() else "")
 
-    def chat(self, turns, items):
+    def chat(self, turns, items, muted=False):
         """Render the conversation panel and a separate grading panel below it (turn-attached assertions stay under their turn)."""
         by_turn = {}
         for item in items:
@@ -545,12 +622,12 @@ class SkillEvalSite(_Renderer):
         chat_parts = []
         for n, turn in enumerate(turns, 1):
             chat_parts.append(self.chat_turn(turn))
-            chat_parts += [self.grade_item(i) for i in by_turn.get(n, [])]
+            chat_parts += [self.grade_item(i, muted=muted) for i in by_turn.get(n, [])]
         chat_html = self.part("chat", turns="".join(chat_parts)) if chat_parts else ""
-        grade_html = self.part("grade_block", title=self.ui("se_grading"), items="".join(self.grade_item(i) for i in by_turn[None])) if by_turn.get(None) else ""
+        grade_html = self.part("grade_block", title=self.ui("se_grading"), items="".join(self.grade_item(i, muted=muted) for i in by_turn[None])) if by_turn.get(None) else ""
         return chat_html + grade_html
 
-    def run_item(self, run):
+    def run_item(self, run, muted=False):
         items, g_notice = read_grading(self.root, run)
         is_error = run.get("status") == "error" or run.get("error") is not None
         text, t_notice = read_workspace_file(self.root, run.get("transcript"))
@@ -569,24 +646,31 @@ class SkillEvalSite(_Renderer):
         detail += self.notice(t_notice, run.get("transcript"), "se_no_transcript", "se_bad_transcript", quiet_absent=is_error)
         detail += self.notice(g_notice, run.get("grading"), "se_no_grading", "se_bad_grading")
         score = f'{esc(str(run.get("passed", "–")))}/{esc(str(run.get("total", "–")))}' if not is_error else "–"
-        open_attr = "" if state == "pass" else " open"
-        return self.part("run", open_attr=open_attr, variant=self.ui(f"se_var_{variant}") if variant in VARIANTS else esc(_s(variant)), chip=self.cell_chip(state), score=score,
-                         detail=detail + self.chat(turns, items)), state
+        open_attr = "" if (state == "pass" or (muted and state != "error")) else " open"
+        return self.part("run", open_attr=open_attr, variant=self.ui(f"se_var_{variant}") if variant in VARIANTS else esc(_s(variant)),
+                         chip=self.cell_chip(state, muted=muted), score=score,
+                         detail=detail + self.chat(turns, items, muted=muted)), state
 
     def runs_section(self):
+        has_old = self.data.get("reference") == "old"
         out = []
         for case in self.cases:
             behavior = self.tx(f"eval.{case.get('id')}", "behavior") or esc(_s(case.get("behavior")))
             meta = self.chip("st-concern", "se_regression") if case.get("regression") else ""
-            groups, states = [], []
+            groups, states, active_states = [], [], []
             for arm in self.arms:
+                is_old = arm.get("arm") == "old"
                 mine = sorted((r for r in self.runs if r.get("eval_id") == case.get("id") and r.get("arm") == arm.get("arm")),
                               key=lambda r: r.get("run") if isinstance(r.get("run"), int) else 99)
                 if mine:
-                    rendered = [self.run_item(r) for r in mine]
-                    states += [s for _, s in rendered]
-                    groups.append(self.part("run_group", arm=self.arm_label(arm), runs="".join(h for h, _ in rendered)))
-            all_pass = bool(states) and all(s == "pass" for s in states)
+                    rendered = [self.run_item(r, muted=is_old) for r in mine]
+                    arm_states = [s for _, s in rendered]
+                    states += arm_states
+                    active_states += ([s for s in arm_states if s == "error"] if is_old else arm_states)
+                    arm_head = f"{self.arm_label(arm)} {self.before_tag()}" if is_old else self.arm_label(arm)
+                    groups.append(self.part("run_group", cls=" se-group-old" if is_old else "", arm=arm_head, runs="".join(h for h, _ in rendered)))
+            check_states = active_states if has_old else states
+            all_pass = bool(check_states) and all(s == "pass" for s in check_states)
             status = self.cell_chip("pass") if all_pass else ""
             out.append(self.part("case", id=esc(str(case.get("id"))), open_attr="" if all_pass else " open", behavior=behavior, meta=meta, status=status,
                                  groups="".join(groups) or f'<p class="muted">{self.ui("se_runs_none")}</p>'))

@@ -15,7 +15,29 @@
 .se-stack > * + * { margin-top: 0; }
 .se-cases > * + * { margin-top: 22px; }
 .se-head h2 { margin: 0 0 6px; }
-.se-meta { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 10px 0; }
+.se-headline { margin: 6px 0 10px; font-size: 18px; font-weight: 700; color: var(--fg); line-height: 1.35; }
+.se-cap-table { width: 100%; border-collapse: collapse; margin: 0 0 12px; font-size: 13px; }
+.se-cap-table th { text-align: left; font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--fg-muted); background: var(--surface-alt); padding: 7px 10px; border: 1px solid var(--border); }
+.se-cap-table td { padding: 8px 10px; border: 1px solid var(--border); vertical-align: middle; }
+.se-cap-row { cursor: pointer; }
+.se-cap-row:hover { background: var(--surface-alt); }
+.se-cap-link { color: var(--fg); text-decoration: none; font-weight: 500; display: block; }
+.se-cap-link:hover, .se-cap-link:focus-visible { color: var(--link); text-decoration: underline; }
+.se-cap-link:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: 3px; }
+.se-cap-cell { white-space: nowrap; width: 1%; }
+.se-cap-badge { text-transform: none; letter-spacing: 0.01em; font-size: 12px; padding: 2px 8px; }
+.se-cap-pass { background: var(--pass-bg); border-color: var(--pass-bd); color: var(--pass-fg); border-style: solid; }
+.se-cap-partial { background: var(--block-bg); border-color: var(--block-bd); color: var(--block-fg); border-style: solid; border-width: 2px; }
+.se-cap-fail { background: var(--block-bg); border-color: var(--block-bd); color: var(--block-fg); border-style: double; border-width: 3px; }
+.se-cap-inconclusive { background: var(--inconclusive-bg); border-color: var(--inconclusive-bd); color: var(--inconclusive-fg); border-style: dashed; }
+.se-cmp-good { background: var(--pass-bg); border-color: var(--pass-bd); color: var(--pass-fg); border-style: solid; }
+.se-cmp-mixed { background: var(--concern-bg); border-color: var(--concern-bd); color: var(--concern-fg); border-style: dotted; }
+.se-cmp-same { background: var(--surface-alt); border-color: var(--unchanged-bd); color: var(--fg-muted); border-style: solid; font-weight: 500; }
+.se-cmp-worse { background: var(--block-bg); border-color: var(--block-bd); color: var(--block-fg); border-style: double; border-width: 3px; }
+.se-cmp-inconclusive { background: var(--inconclusive-bg); border-color: var(--inconclusive-bd); color: var(--inconclusive-fg); border-style: dashed; }
+.se-cap-mob-lbl { display: none; font-size: 11px; color: var(--fg-muted); margin-right: 6px; }
+.se-meta-foot { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); font-size: 12px; color: var(--fg-muted); }
+.se-meta { display: grid; grid-template-columns: max-content 1fr; gap: 3px 12px; margin: 4px 0 0; font-size: 12px; }
 .se-meta dt { color: var(--fg-muted); font-size: 12px; }
 .se-meta dd { margin: 0; }
 .se-gate { border-width: 2px; }
@@ -90,6 +112,13 @@ details.se-grade > summary.se-grade-line::before { content: "\25B8"; color: var(
 details.se-grade[open] > summary.se-grade-line::before { content: "\25BE"; }
 .se-reason { color: var(--fg-muted); margin-top: 4px; padding-left: 18px; }
 @media (max-width: 760px) {
+  .se-headline { font-size: 16px; }
+  .se-cap-table, .se-cap-table tbody { display: block; width: 100%; }
+  .se-cap-table thead { display: none; }
+  .se-cap-table tr.se-cap-row { display: flex; flex-wrap: wrap; gap: 6px 10px; padding: 10px; margin-bottom: 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); }
+  .se-cap-table td { display: inline-flex; align-items: center; border: none; padding: 0; width: auto; white-space: normal; }
+  .se-cap-table td:first-child { flex: 1 0 100%; }
+  .se-cap-mob-lbl { display: inline; }
   .se-chat { padding: 10px 12px; gap: 10px; }
   .se-msg { max-width: 94%; padding: 8px 12px; }
   .se-tools { max-width: 94%; width: auto; padding: 6px 10px; }
@@ -159,7 +188,7 @@ details.se-grade[open] > summary.se-grade-line::before { content: "\25BE"; }
       }
       return;
     }
-    var link = e.target.closest ? e.target.closest(".se-side-wrap .side a") : null;
+    var link = e.target.closest ? e.target.closest(".se-side-wrap .side a, .se-cap-link") : null;
     if (link) {
       var href = link.getAttribute("href") || "";
       if (href.charAt(0) === "#") {
@@ -171,12 +200,18 @@ details.se-grade[open] > summary.se-grade-line::before { content: "\25BE"; }
       if (wrap && link.closest(".se-split.side-collapsed")) {
         wrap.classList.remove("peeking");
         link.blur();
-      } else if (split && window.matchMedia && window.matchMedia("(max-width: 760px)").matches) {
+      } else if (split && wrap && window.matchMedia && window.matchMedia("(max-width: 760px)").matches) {
         split.classList.add("side-collapsed");
         var toggle = wrap ? wrap.querySelector("[data-side-toggle]") : null;
         if (toggle) toggle.setAttribute("aria-expanded", "false");
         link.blur();
       }
+      return;
+    }
+    var capRow = e.target.closest ? e.target.closest("tr.se-cap-row") : null;
+    if (capRow) {
+      var rowLink = capRow.querySelector(".se-cap-link");
+      if (rowLink) rowLink.click();
     }
   });
   var opened = [];
@@ -194,20 +229,36 @@ details.se-grade[open] > summary.se-grade-line::before { content: "\25BE"; }
 <section class="card se-head se-gate se-gate-{{verdict}}" id="se-head" role="status">
   <div class="lbl">{{ui:se_page_title}}</div>
   <h2>{{name}} {{mode}}</h2>
+  <p class="se-headline">{{headline}}</p>
+  {{cap_table}}
   {{verdict_line}}
-  <div>{{goal}}</div>
-  <dl class="se-meta">
-    <dt>{{ui:se_reference}}</dt><dd>{{reference}}{{reason}}</dd>
-    <dt>{{ui:se_runner}}</dt><dd>{{runner}}</dd>
-    <dt>{{ui:se_grader}}</dt><dd>{{grader}}</dd>
-    <dt>{{ui:se_generated}}</dt><dd>{{generated}}</dd>
-  </dl>
-  <p><strong>{{ui:se_gate}}:</strong> <span class="badge {{chip}}">{{label}}</span></p>
   {{blocked}}{{reasons}}
+  <div class="se-meta-foot">
+    <dl class="se-meta">
+      <dt>{{ui:se_goal}}</dt><dd>{{goal}}</dd>
+      <dt>{{ui:se_reference}}</dt><dd>{{reference}}{{reason}}</dd>
+      <dt>{{ui:se_runner}}</dt><dd>{{runner}}</dd>
+      <dt>{{ui:se_grader}}</dt><dd>{{grader}}</dd>
+      <dt>{{ui:se_generated}}</dt><dd>{{generated}}</dd>
+    </dl>
+  </div>
 </section>
 <!--/part-->
+<!--part:cap_table-->
+<table class="se-cap-table">
+  <thead><tr><th>{{ui:se_cap_what}}</th><th>{{ui:se_cap_now}}</th><th>{{cmp_head}}</th></tr></thead>
+  <tbody>{{rows}}</tbody>
+</table>
+<!--/part-->
+<!--part:cap_row-->
+<tr class="se-cap-row">
+  <td><a class="se-cap-link" href="#case-{{id}}">{{behavior}}</a></td>
+  <td class="se-cap-cell"><span class="se-cap-mob-lbl">{{ui:se_cap_now}}:</span>{{now_badge}}</td>
+  <td class="se-cap-cell"><span class="se-cap-mob-lbl">{{cmp_head}}:</span>{{cmp_badge}}</td>
+</tr>
+<!--/part-->
 <!--part:verdict_line-->
-<p class="se-verdict-line se-verdict-{{verdict}}">{{text}}</p>
+<p class="se-verdict-line se-verdict-{{verdict}}"><span class="badge {{chip}}">{{label}}</span> {{text}}</p>
 <!--/part-->
 <!--part:reason-->
 <div class="muted"><strong>{{ui:se_ref_reason}}:</strong> {{reason}}</div>

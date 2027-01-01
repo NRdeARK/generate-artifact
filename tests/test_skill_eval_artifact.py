@@ -616,8 +616,9 @@ class OldArmAndVerdictLineTests(unittest.TestCase):
     def test_verdict_line_block_with_old_arm(self):
         page = self._render(self._as_old_ref())
         self.assertIn('class="se-verdict-line se-verdict-block"', page)
-        self.assertIn("new 5/6 · old 2/6 · gate: block on #1 full", page)
-        self.assertIn("ใหม่ 5/6 · เก่า 2/6 · ประตูตรวจ: บล็อกที่ #1 แบบเต็ม", page)
+        self.assertIn("The AI can now do 1 of 2 things", page)
+        self.assertIn("gate: block on #1 full", page)
+        self.assertIn("ประตูตรวจ: บล็อกที่ #1 แบบเต็ม", page)
 
     def test_verdict_line_pass_gate(self):
         d = self._as_old_ref()
@@ -626,8 +627,9 @@ class OldArmAndVerdictLineTests(unittest.TestCase):
         d["gate"] = {"verdict": "pass", "blocked_by": [], "reasons": []}
         page = self._render(d)
         self.assertIn('class="se-verdict-line se-verdict-pass"', page)
-        self.assertIn("new 6/6 · old 2/6 · gate: pass", page)
-        self.assertIn("ใหม่ 6/6 · เก่า 2/6 · ประตูตรวจ: ผ่าน", page)
+        self.assertIn("The AI can now do 2 of 2 things", page)
+        self.assertIn("gate: pass", page)
+        self.assertIn("ประตูตรวจ: ผ่าน", page)
 
     def test_verdict_line_inconclusive_gate(self):
         d = self._as_old_ref()
@@ -635,13 +637,15 @@ class OldArmAndVerdictLineTests(unittest.TestCase):
         d["gate"] = {"verdict": "inconclusive", "blocked_by": [], "reasons": ["new arm errored"]}
         page = self._render(d)
         self.assertIn('class="se-verdict-line se-verdict-inconclusive"', page)
-        self.assertIn("new 4/6 · old 2/6 · gate: inconclusive on #2 thai_typo", page)
-        self.assertIn("ใหม่ 4/6 · เก่า 2/6 · ประตูตรวจ: สรุปไม่ได้ที่ #2 ไทยพิมพ์ผิด", page)
+        self.assertIn("The AI can now do 0 of 2 things", page)
+        self.assertIn("gate: inconclusive on #2 thai_typo", page)
+        self.assertIn("ประตูตรวจ: สรุปไม่ได้ที่ #2 ไทยพิมพ์ผิด", page)
 
     def test_verdict_line_and_no_before_label_when_reference_is_none(self):
         page = self._render(sample())
-        self.assertIn("new 5/6 · none 2/6 · gate: block on #1 full", page)
-        self.assertIn("ใหม่ 5/6 · ไม่มีสกิล 2/6 · ประตูตรวจ: บล็อกที่ #1 แบบเต็ม", page)
+        self.assertIn("The AI can now do 1 of 2 things", page)
+        self.assertIn("gate: block on #1 full", page)
+        self.assertIn("ประตูตรวจ: บล็อกที่ #1 แบบเต็ม", page)
         markup = page.rsplit("</style>", 1)[1]
         self.assertNotIn("before the change", markup)
         self.assertNotIn("se-chip-old", markup)
@@ -981,6 +985,103 @@ class Part2EasierToReadTests(unittest.TestCase):
             page = out.read_text(encoding="utf-8")
         self.assertIn(".se-grade-line { display: flex; flex-wrap: nowrap;", page)
         self.assertIn(".se-grade-line .badge { flex: none; }", page)
+
+
+class Part3CapabilityOverviewTests(unittest.TestCase):
+    def _case(self, cid, behavior, ref_arm, ref_states, new_states):
+        return {
+            "id": cid,
+            "behavior": behavior,
+            "regression": cid == 1,
+            "variants": {
+                v: {ref_arm: rs, "new": ns}
+                for v, rs, ns in zip(se.VARIANTS, ref_states, new_states)
+            },
+        }
+
+    def _render_cases(self, ref_arm, cases, verdict="block"):
+        d = sample()
+        d["reference"] = ref_arm
+        d["reference_reason"] = None if ref_arm == "old" else "new capability"
+        d["arms"][0]["arm"] = ref_arm
+        d["arms"][0]["label"] = "Old version (snapshot)" if ref_arm == "old" else "No skill"
+        d["evals"] = cases
+        d["runs"] = []
+        d["arms"][0]["errored_runs"] = 0
+        d["arms"][1]["errored_runs"] = 0
+        d["gate"] = {"verdict": verdict, "blocked_by": ["variant_failed"] if verdict == "block" else [], "reasons": ["new arm fails: eval 2 short"] if verdict == "block" else []}
+        with Workspace() as ws:
+            (ws.root / "skill-eval.th.json").unlink()
+            ws.write(d)
+            out = ws.root / "o.html"
+            code, _, err = run("render", str(ws.json), "-o", str(out))
+            self.assertEqual(code, 0, err)
+            return out.read_text(encoding="utf-8")
+
+    def test_headline_counts_and_all_now_and_compared_states_with_old_ref(self):
+        cases = [
+            # 1: all pass now, 0 before -> Can do / ทำได้ ; New / ทำได้เพิ่ม
+            self._case(1, "do thing one", "old", ("fail", "fail", "fail"), ("pass", "pass", "pass")),
+            # 2: 2 of 3 pass now, 0 before -> Not every time (2 of 3) / ได้ 2 จาก 3 ครั้ง ; New, not every time / ทำได้เพิ่ม แต่ยังไม่ครบ
+            self._case(2, "do thing two", "old", ("fail", "fail", "fail"), ("pass", "pass", "fail")),
+            # 3: all pass now, 1 before -> Can do / ทำได้ ; Better / ดีขึ้น
+            self._case(3, "do thing three", "old", ("pass", "fail", "fail"), ("pass", "pass", "pass")),
+            # 4: all pass now, all pass before -> Can do / ทำได้ ; Same / เท่าเดิม
+            self._case(4, "do thing four", "old", ("pass", "pass", "pass"), ("pass", "pass", "pass")),
+            # 5: 0 pass now, 2 before -> Cannot do / ยังทำไม่ได้ ; Worse / แย่ลง
+            self._case(5, "do thing five", "old", ("pass", "pass", "fail"), ("fail", "fail", "fail")),
+            # 6: missing run in new -> Inconclusive / ยังสรุปไม่ได้ ; Cannot compare / เทียบไม่ได้
+            self._case(6, "do thing six", "old", ("pass", "pass", "pass"), ("pass", "pass", "missing")),
+            # 7: errored run in ref, all pass in new -> Can do / ทำได้ ; Cannot compare / เทียบไม่ได้
+            self._case(7, "do thing seven", "old", ("pass", "error", "pass"), ("pass", "pass", "pass")),
+        ]
+        page = self._render_cases("old", cases, verdict="block")
+        # Headline: cases 1, 3, 4, 7 all-pass in new -> 4 of 7
+        self.assertIn("The AI can now do 4 of 7 things", page)
+        self.assertIn("ตอนนี้ AI ทำได้ 4 จาก 7 เรื่อง", page)
+        # Table headers for old ref
+        self.assertIn("What the AI can do", page)
+        self.assertIn("สิ่งที่ AI ทำได้", page)
+        self.assertIn("Compared with before", page)
+        self.assertIn("เทียบกับก่อนแก้", page)
+        # Now states
+        self.assertIn("✓ ทำได้", page)
+        self.assertIn("△ ได้ 2 จาก 3 ครั้ง", page)
+        self.assertIn("✗ ยังทำไม่ได้", page)
+        self.assertIn("ยังสรุปไม่ได้", page)
+        # Compared states
+        self.assertIn("ทำได้เพิ่ม", page)
+        self.assertIn("ทำได้เพิ่ม แต่ยังไม่ครบ", page)
+        self.assertIn("ดีขึ้น", page)
+        self.assertIn("เท่าเดิม", page)
+        self.assertIn("แย่ลง", page)
+        self.assertIn("เทียบไม่ได้", page)
+        # Keyboard-accessible link to case below
+        self.assertIn('class="se-cap-link" href="#case-1"', page)
+        # Verdict comes after capability table, and goal/models come lower in small meta block
+        self.assertLess(page.index('class="se-cap-table"'), page.index('class="se-verdict-line'))
+        self.assertLess(page.index('class="se-verdict-line'), page.index('class="se-meta-foot"'))
+
+    def test_reference_none_uses_no_skill_column_header(self):
+        cases = [
+            self._case(1, "scan a pdf", "none", ("fail", "fail", "fail"), ("pass", "pass", "pass")),
+        ]
+        page = self._render_cases("none", cases, verdict="pass")
+        self.assertIn("The AI can now do 1 of 1 thing", page)
+        self.assertIn("ตอนนี้ AI ทำได้ 1 จาก 1 เรื่อง", page)
+        self.assertIn("Compared with no skill", page)
+        self.assertIn("เทียบกับไม่มีสกิล", page)
+
+    def test_red_badge_only_on_failing_or_worse_cases_never_on_pass_or_inconclusive(self):
+        cases = [
+            self._case(1, "all good", "old", ("pass", "pass", "pass"), ("pass", "pass", "pass")),
+            self._case(2, "incomplete new", "old", ("pass", "pass", "pass"), ("pass", "error", "pass")),
+        ]
+        page = self._render_cases("old", cases, verdict="inconclusive")
+        cap_table = page.split('class="se-cap-table"', 1)[1].split("</table>", 1)[0]
+        self.assertNotIn("se-cap-fail", cap_table)
+        self.assertNotIn("se-cap-partial", cap_table)
+        self.assertNotIn("se-cmp-worse", cap_table)
 
 
 if __name__ == "__main__":

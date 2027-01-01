@@ -775,38 +775,80 @@ class SkillEvalSite(_Renderer):
                     if _dict(_dict(c.get("variants")).get(v)).get("new") != "pass"]
         return hits
 
+    def _case_cap_badges(self, case, reference):
+        cell_map = _dict(case.get("variants"))
+        new_states = [_dict(cell_map.get(v)).get("new") for v in VARIANTS]
+        ref_states = [_dict(cell_map.get(v)).get(reference) for v in VARIANTS]
+        n_var = len(VARIANTS)
+        new_incomplete = any(s not in ("pass", "fail") for s in new_states)
+        ref_incomplete = any(s not in ("pass", "fail") for s in ref_states)
+        new_p = sum(s == "pass" for s in new_states)
+        ref_p = sum(s == "pass" for s in ref_states)
+        if new_incomplete:
+            now_badge = f'<span class="badge se-cap-badge se-cap-inconclusive">{self.bi("? Inconclusive", "? ยังสรุปไม่ได้")}</span>'
+            can_do = False
+        elif new_p == n_var:
+            now_badge = f'<span class="badge se-cap-badge se-cap-pass">{self.bi("✓ Can do", "✓ ทำได้")}</span>'
+            can_do = True
+        elif new_p > 0:
+            now_badge = f'<span class="badge se-cap-badge se-cap-partial">{self.bi(f"△ Not every time ({new_p} of {n_var})", f"△ ได้ {new_p} จาก {n_var} ครั้ง")}</span>'
+            can_do = False
+        else:
+            now_badge = f'<span class="badge se-cap-badge se-cap-fail">{self.bi("✗ Cannot do", "✗ ยังทำไม่ได้")}</span>'
+            can_do = False
+
+        if new_incomplete or ref_incomplete:
+            cmp_badge = f'<span class="badge se-cap-badge se-cmp-inconclusive">{self.bi("? Cannot compare", "? เทียบไม่ได้")}</span>'
+        elif ref_p == 0 and new_p > 0:
+            if new_p == n_var:
+                cmp_badge = f'<span class="badge se-cap-badge se-cmp-good">{self.bi("+ New", "+ ทำได้เพิ่ม")}</span>'
+            else:
+                cmp_badge = f'<span class="badge se-cap-badge se-cmp-mixed">{self.bi("△ New, not every time", "△ ทำได้เพิ่ม แต่ยังไม่ครบ")}</span>'
+        elif new_p > ref_p:
+            cmp_badge = f'<span class="badge se-cap-badge se-cmp-good">{self.bi("↑ Better", "↑ ดีขึ้น")}</span>'
+        elif new_p == ref_p:
+            cmp_badge = f'<span class="badge se-cap-badge se-cmp-same">{self.bi("= Same", "= เท่าเดิม")}</span>'
+        else:
+            cmp_badge = f'<span class="badge se-cap-badge se-cmp-worse">{self.bi("↓ Worse", "↓ แย่ลง")}</span>'
+        return can_do, now_badge, cmp_badge
+
+    def capability_overview(self, reference):
+        cmp_key = "se_cap_vs_old" if reference == "old" else "se_cap_vs_none"
+        cmp_head = self.ui(cmp_key)
+        can_count, rows = 0, []
+        for case in self.cases:
+            can_do, now_badge, cmp_badge = self._case_cap_badges(case, reference)
+            can_count += int(can_do)
+            behavior = self.tx(f"eval.{case.get('id')}", "behavior") or esc(_s(case.get("behavior")))
+            rows.append(self.part("cap_row", id=esc(str(case.get("id"))), behavior=behavior,
+                                  now_badge=now_badge, cmp_badge=cmp_badge, cmp_head=cmp_head))
+        total = len(self.cases)
+        noun = "thing" if total == 1 else "things"
+        headline = self.bi(f"The AI can now do {can_count} of {total} {noun}", f"ตอนนี้ AI ทำได้ {can_count} จาก {total} เรื่อง")
+        table = self.part("cap_table", cmp_head=cmp_head, rows="".join(rows)) if rows else ""
+        return headline, table
+
     def verdict_line(self):
-        d, gate = self.data, _dict(self.data.get("gate"))
+        gate = _dict(self.data.get("gate"))
         verdict = gate.get("verdict") if gate.get("verdict") in VERDICTS else "inconclusive"
-        reference = d.get("reference") if d.get("reference") in ("none", "old") else None
-        new_p, new_t = self._arm_counts("new")
-        en_parts = [f"new {new_p}/{new_t}"]
-        th_parts = [f"ใหม่ {new_p}/{new_t}"]
-        if reference is not None:
-            ref_p, ref_t = self._arm_counts(reference)
-            en_parts.append(f"{reference} {ref_p}/{ref_t}")
-            th_ref = "เก่า" if reference == "old" else "ไม่มีสกิล"
-            th_parts.append(f"{th_ref} {ref_p}/{ref_t}")
         hits = self._verdict_targets(verdict)
-        th_var = {"full": "แบบเต็ม", "short": "แบบสั้น", "thai_typo": "ไทยพิมพ์ผิด"}
         if hits:
             shown = hits[:3]
             en_list = ", ".join(f"#{cid} {v}" for cid, v in shown)
-            th_list = ", ".join(f"#{cid} {th_var.get(v, v)}" for cid, v in shown)
+            th_list = ", ".join(f"#{cid} {VARIANT_TH.get(v, v)}" for cid, v in shown)
             if len(hits) > 3:
                 extra = len(hits) - 3
                 en_list += f" (+{extra} more)"
                 th_list += f" (+อีก {extra})"
-            en_gate = f"gate: {verdict} on {en_list}"
+            en_txt = f"gate: {verdict} on {en_list}"
             th_verb = {"block": "บล็อกที่", "inconclusive": "สรุปไม่ได้ที่"}.get(verdict, verdict)
-            th_gate = f"ประตูตรวจ: {th_verb} {th_list}"
+            th_txt = f"ประตูตรวจ: {th_verb} {th_list}"
         else:
-            en_gate = f"gate: {verdict}"
+            en_txt = f"gate: {verdict}"
             th_verb = {"pass": "ผ่าน", "block": "บล็อก", "inconclusive": "สรุปไม่ได้"}[verdict]
-            th_gate = f"ประตูตรวจ: {th_verb}"
-        en_parts.append(en_gate)
-        th_parts.append(th_gate)
-        return self.part("verdict_line", verdict=verdict, text=self.bi(" · ".join(en_parts), " · ".join(th_parts)))
+            th_txt = f"ประตูตรวจ: {th_verb}"
+        return self.part("verdict_line", verdict=verdict, chip=VERDICT_CHIP[verdict],
+                         label=self.ui(f"se_verdict_{verdict}"), text=self.bi(en_txt, th_txt))
 
     def head_card(self):
         d, skill, gate = self.data, _dict(self.data.get("skill")), _dict(self.data.get("gate"))
@@ -815,6 +857,7 @@ class SkillEvalSite(_Renderer):
         reason = self.tx("reference_reason", "text") if _s(d.get("reference_reason")).strip() else ""
         models = _dict(d.get("models"))
         verdict = gate.get("verdict") if gate.get("verdict") in VERDICTS else "inconclusive"
+        headline, cap_table = self.capability_overview(reference)
         blocked = "".join(f"<li>{self.ui('se_blocked_' + b) if b in BLOCKED_BY else esc(_s(b))}</li>" for b in _list(gate.get("blocked_by")))
         def render_reason(i, r):
             raw = _s(r)
@@ -823,7 +866,7 @@ class SkillEvalSite(_Renderer):
                 return self.bi(raw, built)
             return self.tx("gate", str(i), fmt=esc) or esc(raw)
         reasons = "".join(f"<li>{render_reason(i, r)}</li>" for i, r in enumerate(_list(gate.get("reasons"))))
-        return self.part("head", verdict=verdict, chip=VERDICT_CHIP[verdict], label=self.ui(f"se_verdict_{verdict}"),
+        return self.part("head", verdict=verdict, headline=headline, cap_table=cap_table,
                          verdict_line=self.verdict_line(),
                          name=esc(_s(skill.get("name"))), mode=self.chip("", f"se_mode_{mode}"), goal=self.tx("goal", "goal", block=True),
                          reference=self.ui(f"se_ref_{reference}"), reason=self.part("reason", reason=reason) if reason else "",

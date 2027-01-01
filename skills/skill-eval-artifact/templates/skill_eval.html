@@ -123,7 +123,8 @@ details.se-grade[open] > summary.se-grade-line::before { content: "\25BE"; }
   .se-cap-table td { display: inline-flex; align-items: center; border: none; padding: 0; width: auto; white-space: normal; }
   .se-cap-table td:first-child { flex: 1 0 100%; }
   .se-cap-mob-lbl { display: inline; }
-  .se-verdict-line { flex-wrap: wrap; gap: 6px 8px; }
+  .se-verdict-line { flex-direction: column; align-items: flex-start; gap: 6px; }
+  .se-verdict-body { flex: 0 0 auto; width: 100%; }
   .se-chat { padding: 10px 12px; gap: 10px; }
   .se-msg { max-width: 94%; padding: 8px 12px; }
   .se-tools { max-width: 94%; width: auto; padding: 6px 10px; }

@@ -1214,6 +1214,14 @@ class Part4PlainVerdictTests(unittest.TestCase):
         # Unknown reason must still be shown, never dropped
         self.assertIn("custom compliance sign-off missing", head)
 
+    def test_verdict_stacks_sentence_below_badge_on_narrow_screens(self):
+        with Workspace() as ws:
+            out = ws.root / "o.html"
+            self.assertEqual(run("render", str(ws.json), "-o", str(out))[0], 0)
+            page = out.read_text(encoding="utf-8")
+        self.assertIn(".se-verdict-line { flex-direction: column; align-items: flex-start; gap: 6px; }", page)
+        self.assertIn(".se-verdict-body { flex: 0 0 auto; width: 100%; }", page)
+
 
 if __name__ == "__main__":
     unittest.main()

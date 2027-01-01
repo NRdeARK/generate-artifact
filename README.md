@@ -17,6 +17,12 @@ It ships five skills that share one look:
 
 Each page shows how long each section took, split into work and waiting for approval (`shared/timing.py` records the clock; nothing is estimated; `timing.py hide` leaves the times off a page). It ships HTML templates, a swappable theme (Anthropic by default), EN/TH i18n and a stdlib-only Python script that validates traceability, renders the single page and exports a combined PDF. Publishing goes through a swappable adapter (`claude-ai` for private claude.ai hosting, or `local`); the script never touches the network.
 
+## What changed in 0.5.0
+
+- **skill-eval page, readable at a glance**: a table of what the AI can do, now and compared with before, and one plain sentence on whether the skill may be used.
+- **Shorter chat transcripts**: tool calls fold to one line, and a passed check takes one line; open them for the details.
+- **Thai**: check texts can be translated too, and a translation that no longer matches its source falls back to English.
+
 ## What changed in 0.4.1
 
 - `validate` reports `not-timed` when no time was recorded. New page types (`page-artifact`, `upgrade-artifact`) are refused by `validate` and `render` until the clock is started; the other three get a warning, so older artifacts still render. `timing.py hide` turns it off for a page.

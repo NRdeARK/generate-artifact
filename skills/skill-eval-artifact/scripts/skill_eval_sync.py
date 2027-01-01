@@ -67,6 +67,17 @@ CELL_CHIP = {"pass": "st-pass", "fail": "st-block", "error": "st-concern", "miss
 OLD_CELL_CHIP = {"pass": "se-chip-old se-old-pass", "fail": "se-chip-old se-old-fail",
                  "error": "se-chip-old se-old-error", "missing": "se-chip-old se-old-missing"}
 VERDICT_CHIP = {"pass": "st-pass", "block": "st-block", "inconclusive": "st-inconclusive"}
+BUILTIN_ARM_TH = {"No skill": "ไม่มีสกิล", "Old version (snapshot)": "เวอร์ชันเก่า (สแนปช็อต)", "New version": "เวอร์ชันใหม่"}
+ARM_SHORT_TH = {"old": "เก่า", "none": "ไม่มีสกิล", "new": "ใหม่"}
+REF_ARM_TH = {"old": "เวอร์ชันเก่า", "none": "ไม่มีสกิล"}
+VARIANT_TH = {"full": "แบบเต็ม", "short": "แบบสั้น", "thai_typo": "ไทยพิมพ์ผิด"}
+
+_EVAL_ITEM_RE = re.compile(r"^eval (\d+) (full|short|thai_typo)$")
+_GATE_FAILS_RE = re.compile(r"^new arm fails: (.+)$")
+_GATE_NO_GRADED_RE = re.compile(r"^new arm has no graded run for: (.+) \(errored or not run\)$")
+_GATE_INCOMPLETE_RE = re.compile(r"^(old|none) arm is incomplete, so new vs \1 cannot be checked$")
+_GATE_PASS_RE = re.compile(r"^every new-arm variant passes \((\d+)/(\d+)\); (old|none) passes (\d+)$")
+_GATE_FILTERED_RE = re.compile(r"^filtered run \((\d+) of (\d+) case x variant cells\): not a release gate; finish with one full run$")
 
 
 # --------------------------------------------------------------------------- loading
@@ -100,8 +111,85 @@ def _dict(value):
     return value if isinstance(value, dict) else {}
 
 
-def entries_of(data):
-    """Translatable English text as {key: {path: english}}. Run errors, grader evidence and paths stay as written."""
+def builtin_arm_label_th(label):
+    """Built-in Thai for the fixed arm labels written by dev-flow's skill-eval.py, or None for a custom label."""
+    return BUILTIN_ARM_TH.get(label) if isinstance(label, str) else None
+
+
+def _translate_eval_listing(listing):
+    items = [part.strip() for part in listing.split(",")]
+    if not items:
+        return None
+    out = []
+    for item in items:
+        m = _EVAL_ITEM_RE.match(item)
+        if not m:
+            return None
+        out.append(f"เคส {m.group(1)} {VARIANT_TH[m.group(2)]}")
+    return ", ".join(out)
+
+
+def builtin_gate_reason_th(reason):
+    """Built-in Thai for the standard gate reasons written by dev-flow's skill-eval.py, or None for an unknown reason."""
+    if not isinstance(reason, str):
+        return None
+    m = _GATE_FAILS_RE.match(reason)
+    if m:
+        th_list = _translate_eval_listing(m.group(1))
+        return f"ฝั่งเวอร์ชันใหม่ไม่ผ่าน: {th_list}" if th_list else None
+    m = _GATE_NO_GRADED_RE.match(reason)
+    if m:
+        th_list = _translate_eval_listing(m.group(1))
+        return f"ฝั่งเวอร์ชันใหม่ไม่มีผลการตรวจสำหรับ: {th_list} (เกิดข้อผิดพลาดหรือยังไม่ได้รัน)" if th_list else None
+    m = _GATE_INCOMPLETE_RE.match(reason)
+    if m:
+        ref = REF_ARM_TH[m.group(1)]
+        return f"ฝั่ง{ref}ไม่ครบ จึงเทียบเวอร์ชันใหม่กับ{ref}ไม่ได้"
+    m = _GATE_PASS_RE.match(reason)
+    if m:
+        passed, total, ref_key, ref_passed = m.groups()
+        return f"เวอร์ชันใหม่ผ่านทุกรูปแบบ ({passed}/{total}); {REF_ARM_TH[ref_key]}ผ่าน {ref_passed}"
+    m = _GATE_FILTERED_RE.match(reason)
+    if m:
+        sel, total = m.groups()
+        return f"รันแบบกรอง ({sel} จาก {total} เคส x รูปแบบ): ไม่ใช่ประตูตรวจสำหรับปล่อยงาน ต้องปิดท้ายด้วยการรันเต็ม 1 ครั้ง"
+    return None
+
+
+def collect_case_checks(data, root):
+    """Unique non-blank assertion texts per case from readable grading files inside `root`, in deterministic order."""
+    if root is None:
+        return {}
+    root = Path(root)
+    arm_order = {a.get("arm"): i for i, a in enumerate(_list(data.get("arms"))) if isinstance(a, dict)}
+    runs = [r for r in _list(data.get("runs")) if isinstance(r, dict)]
+    out = {}
+    for case in _list(data.get("evals")):
+        if not isinstance(case, dict):
+            continue
+        cid = case.get("id")
+        if not isinstance(cid, int) or isinstance(cid, bool):
+            continue
+        mine = sorted(
+            (r for r in runs if r.get("eval_id") == cid),
+            key=lambda r: (arm_order.get(r.get("arm"), 99), r.get("run") if isinstance(r.get("run"), int) else 99),
+        )
+        seen = {}
+        for run in mine:
+            items, notice = read_grading(root, run)
+            if notice:
+                continue
+            for text, _passed, _evidence, _turn in items:
+                if text.strip() and text not in seen:
+                    seen[text] = True
+        if seen:
+            out[cid] = list(seen.keys())
+    return out
+
+
+def entries_of(data, root=None):
+    """Translatable English text as {key: {path: english}}. Built-in arm labels and standard gate reasons are skipped;
+    prompts, transcripts, tool calls, run errors and grader evidence stay as written."""
     out = {}
     if _s(data.get("goal")).strip():
         out["goal"] = {"goal": data["goal"]}
@@ -109,11 +197,18 @@ def entries_of(data):
         out["reference_reason"] = {"text": data["reference_reason"]}
     for arm in _list(data.get("arms")):
         if isinstance(arm, dict) and _s(arm.get("arm")) and _s(arm.get("label")).strip():
-            out[f"arm.{arm['arm']}"] = {"label": arm["label"]}
+            if builtin_arm_label_th(arm["label"]) is None:
+                out[f"arm.{arm['arm']}"] = {"label": arm["label"]}
     for case in _list(data.get("evals")):
         if isinstance(case, dict) and _s(case.get("behavior")).strip():
             out[f"eval.{case.get('id')}"] = {"behavior": case["behavior"]}
-    reasons = {str(i): r for i, r in enumerate(_list(_dict(data.get("gate")).get("reasons"))) if isinstance(r, str) and r.strip()}
+    for cid, texts in collect_case_checks(data, root).items():
+        out[f"eval.{cid}.checks"] = {str(i): t for i, t in enumerate(texts)}
+    reasons = {
+        str(i): r
+        for i, r in enumerate(_list(_dict(data.get("gate")).get("reasons")))
+        if isinstance(r, str) and r.strip() and builtin_gate_reason_th(r) is None
+    }
     if reasons:
         out["gate"] = reasons
     notes = {str(i): n for i, n in enumerate(_list(data.get("notes"))) if isinstance(n, str) and n.strip()}
@@ -122,8 +217,8 @@ def entries_of(data):
     return out
 
 
-def th_status(data, th):
-    return core.i18n_diff(entries_of(data), th)
+def th_status(data, th, root=None):
+    return core.i18n_diff(entries_of(data, root), th)
 
 
 # --------------------------------------------------------------------------- validation
@@ -267,7 +362,7 @@ def validate_result(data, root, th=None, th_exists=True):
     if not th_exists:
         warn("th-missing-file", "i18n", f"no {th_path(root / 'skill-eval.json').name}: the Thai view falls back to English.")
     elif th is not None:
-        for key, status, _text in th_status(data, th):
+        for key, status, _text in th_status(data, th, root=root):
             warn(f"th-{status}", f"i18n.{key}", f"Thai is {status}. Run i18n-diff and update the .th.json.")
     return out
 
@@ -428,7 +523,12 @@ class SkillEvalSite(_Renderer):
     def __init__(self, data, th, root, theme=DEFAULT_THEME, fonts="local", totals=None):
         super().__init__(template_dirs=(TEMPLATES,), theme=theme, fonts=fonts)
         self.data, self.root, self.totals = data, Path(root), {} if totals is None else totals
-        self.entries, self.th_text = entries_of(data), th
+        self.entries, self.th_text = entries_of(data, self.root), th
+        self.check_index = {
+            (cid, text): str(i)
+            for cid, texts in collect_case_checks(data, self.root).items()
+            for i, text in enumerate(texts)
+        }
         self.arms = [a for a in _list(data.get("arms")) if isinstance(a, dict)]
         self.cases = [c for c in _list(data.get("evals")) if isinstance(c, dict)]
         self.runs = [r for r in _list(data.get("runs")) if isinstance(r, dict)]
@@ -446,7 +546,11 @@ class SkillEvalSite(_Renderer):
         return f'<span class="badge se-before-tag">{self.bi("before the change", "ก่อนแก้")}</span>'
 
     def arm_label(self, arm):
-        return self.tx(f"arm.{arm.get('arm')}", "label") or esc(_s(arm.get("label")))
+        raw = _s(arm.get("label"))
+        built = builtin_arm_label_th(raw)
+        if built is not None:
+            return self.bi(raw, built)
+        return self.tx(f"arm.{arm.get('arm')}", "label") or esc(raw)
 
     def notice(self, kind, rel, absent_key, bad_key, quiet_absent=False):
         """A short muted line for a transcript or grading file that cannot be shown; nothing when there is nothing to show."""
@@ -533,7 +637,13 @@ class SkillEvalSite(_Renderer):
         models = _dict(d.get("models"))
         verdict = gate.get("verdict") if gate.get("verdict") in VERDICTS else "inconclusive"
         blocked = "".join(f"<li>{self.ui('se_blocked_' + b) if b in BLOCKED_BY else esc(_s(b))}</li>" for b in _list(gate.get("blocked_by")))
-        reasons = "".join(f"<li>{self.tx('gate', str(i), fmt=esc) or esc(_s(r))}</li>" for i, r in enumerate(_list(gate.get("reasons"))))
+        def render_reason(i, r):
+            raw = _s(r)
+            built = builtin_gate_reason_th(raw)
+            if built is not None:
+                return self.bi(raw, built)
+            return self.tx("gate", str(i), fmt=esc) or esc(raw)
+        reasons = "".join(f"<li>{render_reason(i, r)}</li>" for i, r in enumerate(_list(gate.get("reasons"))))
         return self.part("head", verdict=verdict, chip=VERDICT_CHIP[verdict], label=self.ui(f"se_verdict_{verdict}"),
                          verdict_line=self.verdict_line(),
                          name=esc(_s(skill.get("name"))), mode=self.chip("", f"se_mode_{mode}"), goal=self.tx("goal", "goal", block=True),
@@ -589,7 +699,8 @@ class SkillEvalSite(_Renderer):
                 for n in names:
                     is_old = n == "old"
                     cls = "se-pair se-pair-old" if is_old else "se-pair"
-                    parts.append(f'<span class="{cls}"><span class="se-arm">{esc(_s(n))}</span>{self.cell_chip(row.get(n), muted=is_old)}</span>')
+                    arm_short = self.bi(n, ARM_SHORT_TH[n]) if n in ARM_SHORT_TH else esc(_s(n))
+                    parts.append(f'<span class="{cls}"><span class="se-arm">{arm_short}</span>{self.cell_chip(row.get(n), muted=is_old)}</span>')
                 return '<div class="se-pairs">' + "".join(parts) + "</div>"
 
             head = f'<strong>#{esc(str(case.get("id")))}</strong> {behavior}'
@@ -610,11 +721,13 @@ class SkillEvalSite(_Renderer):
             return self.part("tool", name=esc(turn["name"] or "?"), args=esc(short_args(turn["args"])), full=esc(turn["args"]), result=result)
         return self.part("msg", role=turn["role"], who=self.ui(f"se_chat_{turn['role']}"), body=self.text_block(turn["text"]))
 
-    def grade_item(self, item, muted=False):
+    def grade_item(self, case_id, item, muted=False):
         text, passed, evidence, _turn = item
-        return self.part("grade_item", chip=self.cell_chip("pass" if passed else "fail", muted=muted), text=esc(text), reason=self.text_block(evidence) if evidence.strip() else "")
+        idx = self.check_index.get((case_id, text))
+        label = self.tx(f"eval.{case_id}.checks", idx) if idx is not None else esc(text)
+        return self.part("grade_item", chip=self.cell_chip("pass" if passed else "fail", muted=muted), text=label, reason=self.text_block(evidence) if evidence.strip() else "")
 
-    def chat(self, turns, items, muted=False):
+    def chat(self, case_id, turns, items, muted=False):
         """Render the conversation panel and a separate grading panel below it (turn-attached assertions stay under their turn)."""
         by_turn = {}
         for item in items:
@@ -622,9 +735,9 @@ class SkillEvalSite(_Renderer):
         chat_parts = []
         for n, turn in enumerate(turns, 1):
             chat_parts.append(self.chat_turn(turn))
-            chat_parts += [self.grade_item(i, muted=muted) for i in by_turn.get(n, [])]
+            chat_parts += [self.grade_item(case_id, i, muted=muted) for i in by_turn.get(n, [])]
         chat_html = self.part("chat", turns="".join(chat_parts)) if chat_parts else ""
-        grade_html = self.part("grade_block", title=self.ui("se_grading"), items="".join(self.grade_item(i, muted=muted) for i in by_turn[None])) if by_turn.get(None) else ""
+        grade_html = self.part("grade_block", title=self.ui("se_grading"), items="".join(self.grade_item(case_id, i, muted=muted) for i in by_turn[None])) if by_turn.get(None) else ""
         return chat_html + grade_html
 
     def run_item(self, run, muted=False):
@@ -649,7 +762,7 @@ class SkillEvalSite(_Renderer):
         open_attr = "" if (state == "pass" or (muted and state != "error")) else " open"
         return self.part("run", open_attr=open_attr, variant=self.ui(f"se_var_{variant}") if variant in VARIANTS else esc(_s(variant)),
                          chip=self.cell_chip(state, muted=muted), score=score,
-                         detail=detail + self.chat(turns, items, muted=muted)), state
+                         detail=detail + self.chat(run.get("eval_id"), turns, items, muted=muted)), state
 
     def runs_section(self):
         has_old = self.data.get("reference") == "old"
@@ -698,7 +811,8 @@ class SkillEvalSite(_Renderer):
 
     def render(self):
         skill = _dict(self.data.get("skill"))
-        content = self.fill(self.template("skill_eval.html"), side=self.side_links(), head=self.head_card(), results=self.results_card(), runs=self.runs_section(), notes=self.notes_card())
+        log_note = f'<p class="muted se-log-note" data-l="th">{esc(self.ui_th["se_original_log_note"])}</p>'
+        content = self.fill(self.template("skill_eval.html"), side=self.side_links(), head=self.head_card(), results=self.results_card(), log_note=log_note, runs=self.runs_section(), notes=self.notes_card())
         name = _s(skill.get("name")) or "skill"
         return self.standalone_page(title=f"{self.ui_en['se_page_title']}: {name}", heading_html=f"{self.ui('se_page_title')}: {core.esc(name)}",
                                     subtitle=_s(self.data.get("generated_at")), content=content + timing.section_line(self, self.totals, "page"),
@@ -738,8 +852,9 @@ def datetime_now():
 
 def cmd_i18n_diff(args):
     data = load_result(args.skill_eval)
+    root = Path(args.skill_eval).resolve().parent
     th = load_th(args.skill_eval)
-    todo = [{"key": key, "status": status, "source_hash": source_hash(text), "text": text} for key, status, text in th_status(data, th)]
+    todo = [{"key": key, "status": status, "source_hash": source_hash(text), "text": text} for key, status, text in th_status(data, th, root=root)]
     for item in todo:
         log.info("%-8s %s (%d fields)", item["status"], item["key"], len(item["text"]))
     log.info("%d entries need Thai. Write them to %s as {key: {source_hash, text}}.", len(todo), th_path(args.skill_eval).name)

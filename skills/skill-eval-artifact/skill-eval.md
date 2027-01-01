@@ -22,5 +22,7 @@ Keep `notes[]` to what matters and is not already visible elsewhere on the page:
 
 ## Thai file (`<stem>.th.json`)
 `{key: {"source_hash": "<12 hex>", "text": {path: thai}}}`. Keys and paths:
-`goal`/`goal`, `reference_reason`/`text`, `arm.<arm>`/`label`, `eval.<id>`/`behavior`, `gate`/`<reason index>`, `notes`/`<note index>`.
+`goal`/`goal`, `reference_reason`/`text`, `arm.<arm>`/`label` (custom arm labels only), `eval.<id>`/`behavior`, `eval.<id>.checks`/`<index>` (one entry per unique check text in a case, reused across every run of both arms), `gate`/`<reason index>` (unknown gate reasons only), `notes`/`<note index>`.
+Standard `skill-eval.py` arm labels (`No skill`, `Old version (snapshot)`, `New version`), short matrix arm names (`old`, `none`, `new`), and standard gate reasons have built-in Thai; unknown gate reasons fall back to `<stem>.th.json`, then English.
+Prompts, chat transcripts, tool calls, grader evidence, and run errors stay as recorded; the Thai view shows a short Thai note stating they are the original log.
 Get the hash and the English text from `i18n-diff`. UI strings live in `shared/i18n/{en,th}.json` under the `se_` prefix.

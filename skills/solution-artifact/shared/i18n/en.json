@@ -46,6 +46,7 @@
   "se_cell_error": "error",
   "se_cell_missing": "missing",
   "se_runs_title": "Runs by case and arm",
+  "se_original_log_note": "Prompts, conversation, tool calls, and grader evidence are shown as originally recorded.",
   "se_runs_none": "No runs recorded.",
   "se_index": "Index",
   "se_hide_index": "Hide index",

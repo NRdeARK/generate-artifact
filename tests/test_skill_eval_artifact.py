@@ -668,5 +668,161 @@ class OldArmAndVerdictLineTests(unittest.TestCase):
         self.assertIn("overflow-wrap: normal", page)
 
 
+class ThaiResultAndChecksTests(unittest.TestCase):
+    def _as_standard_old(self):
+        d = sample()
+        d["reference"], d["reference_reason"] = "old", None
+        d["arms"][0]["arm"] = "old"
+        d["arms"][0]["label"] = "Old version (snapshot)"
+        d["arms"][1]["label"] = "New version"
+        for case in d["evals"]:
+            for v in case["variants"].values():
+                v["old"] = v.pop("none")
+        for r in d["runs"]:
+            if r["arm"] == "none":
+                r["arm"] = "old"
+        return d
+
+    def test_builtin_thai_for_standard_arm_labels_and_matrix_arms_without_th_file(self):
+        d = self._as_standard_old()
+        with Workspace() as ws:
+            (ws.root / "skill-eval.th.json").unlink()
+            ws.write(d)
+            todo = json.loads(run("i18n-diff", str(ws.json))[1])
+            keys = {item["key"] for item in todo}
+            self.assertNotIn("arm.old", keys)
+            self.assertNotIn("arm.new", keys)
+            out = ws.root / "o.html"
+            self.assertEqual(run("render", str(ws.json), "-o", str(out))[0], 0)
+            page = out.read_text(encoding="utf-8")
+        self.assertIn('<span data-l="en">Old version (snapshot)</span><span data-l="th">เวอร์ชันเก่า (สแนปช็อต)</span>', page)
+        self.assertIn('<span data-l="en">New version</span><span data-l="th">เวอร์ชันใหม่</span>', page)
+        self.assertIn('<span class="se-arm"><span data-l="en">old</span><span data-l="th">เก่า</span></span>', page)
+        self.assertIn('<span class="se-arm"><span data-l="en">new</span><span data-l="th">ใหม่</span></span>', page)
+
+    def test_custom_arm_label_stays_translatable_and_builtin_no_skill_works(self):
+        d = sample()
+        d["arms"][0]["label"] = "No skill"
+        with Workspace() as ws:
+            (ws.root / "skill-eval.th.json").unlink()
+            ws.write(d)
+            todo = json.loads(run("i18n-diff", str(ws.json))[1])
+            self.assertNotIn("arm.none", {item["key"] for item in todo})
+            out = ws.root / "o.html"
+            self.assertEqual(run("render", str(ws.json), "-o", str(out))[0], 0)
+            page = out.read_text(encoding="utf-8")
+        self.assertIn('<span data-l="en">No skill</span><span data-l="th">ไม่มีสกิล</span>', page)
+        # custom label in sample() ("No skill (baseline)") is still in i18n-diff
+        with Workspace() as ws:
+            (ws.root / "skill-eval.th.json").unlink()
+            todo = json.loads(run("i18n-diff", str(ws.json))[1])
+            self.assertIn("arm.none", {item["key"] for item in todo})
+
+    def test_builtin_thai_for_standard_gate_reasons_and_fallback_for_unknown(self):
+        standard_reasons = [
+            ("new arm fails: eval 1 full, eval 8 short",
+             "ฝั่งเวอร์ชันใหม่ไม่ผ่าน: เคส 1 แบบเต็ม, เคส 8 แบบสั้น"),
+            ("new arm has no graded run for: eval 2 thai_typo (errored or not run)",
+             "ฝั่งเวอร์ชันใหม่ไม่มีผลการตรวจสำหรับ: เคส 2 ไทยพิมพ์ผิด (เกิดข้อผิดพลาดหรือยังไม่ได้รัน)"),
+            ("old arm is incomplete, so new vs old cannot be checked",
+             "ฝั่งเวอร์ชันเก่าไม่ครบ จึงเทียบเวอร์ชันใหม่กับเวอร์ชันเก่าไม่ได้"),
+            ("none arm is incomplete, so new vs none cannot be checked",
+             "ฝั่งไม่มีสกิลไม่ครบ จึงเทียบเวอร์ชันใหม่กับไม่มีสกิลไม่ได้"),
+            ("every new-arm variant passes (24/24); old passes 14",
+             "เวอร์ชันใหม่ผ่านทุกรูปแบบ (24/24); เวอร์ชันเก่าผ่าน 14"),
+            ("filtered run (3 of 24 case x variant cells): not a release gate; finish with one full run",
+             "รันแบบกรอง (3 จาก 24 เคส x รูปแบบ): ไม่ใช่ประตูตรวจสำหรับปล่อยงาน ต้องปิดท้ายด้วยการรันเต็ม 1 ครั้ง"),
+        ]
+        d = self._as_standard_old()
+        d["gate"]["reasons"] = [en for en, _ in standard_reasons] + ["custom policy gate failed"]
+        with Workspace() as ws:
+            (ws.root / "skill-eval.th.json").unlink()
+            ws.write(d)
+            todo = json.loads(run("i18n-diff", str(ws.json))[1])
+            gate_item = next((item for item in todo if item["key"] == "gate"), None)
+            self.assertIsNotNone(gate_item)
+            # Only the unknown reason (index 6) is requested by i18n-diff
+            self.assertEqual(gate_item["text"], {"6": "custom policy gate failed"})
+            out = ws.root / "o.html"
+            self.assertEqual(run("render", str(ws.json), "-o", str(out))[0], 0)
+            page = out.read_text(encoding="utf-8")
+            for en, th in standard_reasons:
+                self.assertIn(f'<span data-l="en">{en}</span><span data-l="th">{th}</span>', page)
+            # Unknown reason falls back to English when absent from th.json
+            self.assertIn('<span data-l="en">custom policy gate failed</span><span data-l="th">custom policy gate failed</span>', page)
+            # Unknown reason uses th.json when provided
+            th_doc = {"gate": {"source_hash": gate_item["source_hash"], "text": {"6": "ไม่ผ่านเงื่อนไขนโยบายเฉพาะ"}}}
+            (ws.root / "skill-eval.th.json").write_text(json.dumps(th_doc, ensure_ascii=False), encoding="utf-8")
+            self.assertEqual(run("render", str(ws.json), "-o", str(out))[0], 0)
+            page2 = out.read_text(encoding="utf-8")
+            self.assertIn('<span data-l="en">custom policy gate failed</span><span data-l="th">ไม่ผ่านเงื่อนไขนโยบายเฉพาะ</span>', page2)
+
+    def test_check_text_translatable_once_per_case_reused_across_arms_and_checked_for_stale(self):
+        with Workspace() as ws:
+            (ws.root / "skill-eval.th.json").unlink()
+            todo = json.loads(run("i18n-diff", str(ws.json))[1])
+            by_key = {item["key"]: item for item in todo}
+            self.assertIn("eval.1.checks", by_key)
+            self.assertIn("eval.2.checks", by_key)
+            # 3 unique check texts in eval-1 (not duplicated across 6 runs)
+            self.assertEqual(len(by_key["eval.1.checks"]["text"]), 3)
+            self.assertEqual(by_key["eval.1.checks"]["text"]["0"], "The output says the pages were OCR'd")
+            # Translate eval.1.checks and render: Thai text appears in both none and new arm runs
+            th_doc = {
+                "eval.1.checks": {
+                    "source_hash": by_key["eval.1.checks"]["source_hash"],
+                    "text": {
+                        "0": "ผลลัพธ์ระบุว่าหน้าเอกสารผ่าน OCR แล้ว",
+                        "1": "สรุประบุชื่อเอกสาร",
+                        "2": "ผลลัพธ์มีหัวข้อย่อยไม่เกิน 5 ข้อ",
+                    },
+                }
+            }
+            (ws.root / "skill-eval.th.json").write_text(json.dumps(th_doc, ensure_ascii=False), encoding="utf-8")
+            out = ws.root / "o.html"
+            self.assertEqual(run("render", str(ws.json), "-o", str(out))[0], 0)
+            page = out.read_text(encoding="utf-8")
+            # Reused in both arms (eval-1 has 6 graded runs: 3 none + 3 new)
+            self.assertGreaterEqual(page.count("ผลลัพธ์ระบุว่าหน้าเอกสารผ่าน OCR แล้ว"), 2)
+            # English view still has original English check text
+            self.assertIn('<span data-l="en">The output says the pages were OCR&#x27;d</span><span data-l="th">ผลลัพธ์ระบุว่าหน้าเอกสารผ่าน OCR แล้ว</span>', page)
+            # Changing check text across the case's grading files marks eval.1.checks stale
+            for g_path in (ws.root / "eval-1").rglob("grading.json"):
+                g_doc = json.loads(g_path.read_text(encoding="utf-8"))
+                g_doc["expectations"][0]["text"] = "The output mentions OCR explicitly"
+                g_path.write_text(json.dumps(g_doc, ensure_ascii=False), encoding="utf-8")
+            todo_after = json.loads(run("i18n-diff", str(ws.json))[1])
+            stale_entry = next((item for item in todo_after if item["key"] == "eval.1.checks"), None)
+            self.assertIsNotNone(stale_entry)
+            self.assertEqual(stale_entry["status"], "stale")
+
+    def test_older_th_file_without_checks_still_validates_and_renders(self):
+        with Workspace() as ws:
+            th_path = ws.root / "skill-eval.th.json"
+            th_doc = json.loads(th_path.read_text(encoding="utf-8"))
+            th_doc.pop("eval.1.checks", None)
+            th_doc.pop("eval.2.checks", None)
+            th_path.write_text(json.dumps(th_doc, ensure_ascii=False), encoding="utf-8")
+            code, _, err = run("validate", str(ws.json))
+            self.assertEqual(code, 0, err)
+            self.assertIn("th-missing", err)
+            out = ws.root / "o.html"
+            self.assertEqual(run("render", str(ws.json), "-o", str(out))[0], 0)
+            page = out.read_text(encoding="utf-8")
+            # Falls back to English check text
+            self.assertIn('<span data-l="th">The output says the pages were OCR&#x27;d</span>', page)
+
+    def test_thai_view_has_original_log_note_and_keeps_logs_verbatim(self):
+        with Workspace() as ws:
+            out = ws.root / "o.html"
+            self.assertEqual(run("render", str(ws.json), "-o", str(out))[0], 0)
+            page = out.read_text(encoding="utf-8")
+        self.assertIn('class="muted se-log-note" data-l="th"', page)
+        self.assertIn("บันทึกต้นฉบับ", page)
+        # Prompts, tool calls and grader evidence remain verbatim
+        self.assertIn("never mentions OCR", page)
+        self.assertIn("Read file_path=skill/SKILL.md", page)
+
+
 if __name__ == "__main__":
     unittest.main()

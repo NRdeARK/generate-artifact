@@ -46,6 +46,7 @@
 .se-group-old { opacity: 0.85; }
 .se-group-old .se-run { background: var(--surface-alt); }
 .se-matrix-note { margin: 2px 0 6px; font-size: 12px; color: var(--fg-muted); }
+.se-log-note { margin: -10px 0 0; }
 .se-case { border: 2px solid var(--border); border-top: 4px solid var(--fg-muted); padding: 0; overflow: hidden; }
 .se-case-head { background: var(--surface-alt); padding: 12px 16px; font-size: 16px; font-weight: 600; cursor: pointer; }
 .se-case[open] > .se-case-head { border-bottom: 1px solid var(--border); }
@@ -107,6 +108,7 @@
     {{head}}
     {{results}}
     <div class="lbl">{{ui:se_runs_title}}</div>
+    {{log_note}}
     <section class="se-cases">{{runs}}</section>
     {{notes}}
   </div>

@@ -155,8 +155,9 @@ class GateFidelityTests(unittest.TestCase):
         page = self.render(lambda d: None)
         self.assertIn('class="badge st-block"', page)
         self.assertIn("se-gate-block", page)
-        self.assertIn("a new-arm variant failed", page)
-        self.assertIn("new arm fails: eval 1 full", page)
+        self.assertIn("Not ready to ship", page)
+        self.assertIn("handles scanned pages", page)
+        self.assertIn("the full prompt", page)
 
     def test_inconclusive_is_shown_unchanged_even_when_a_variant_failed(self):
         def mutate(d):
@@ -617,8 +618,8 @@ class OldArmAndVerdictLineTests(unittest.TestCase):
         page = self._render(self._as_old_ref())
         self.assertIn('class="se-verdict-line se-verdict-block"', page)
         self.assertIn("The AI can now do 1 of 2 things", page)
-        self.assertIn("gate: block on #1 full", page)
-        self.assertIn("ประตูตรวจ: บล็อกที่ #1 แบบเต็ม", page)
+        self.assertIn("Not ready to ship", page)
+        self.assertIn("ยังปล่อยใช้ไม่ได้", page)
 
     def test_verdict_line_pass_gate(self):
         d = self._as_old_ref()
@@ -628,8 +629,8 @@ class OldArmAndVerdictLineTests(unittest.TestCase):
         page = self._render(d)
         self.assertIn('class="se-verdict-line se-verdict-pass"', page)
         self.assertIn("The AI can now do 2 of 2 things", page)
-        self.assertIn("gate: pass", page)
-        self.assertIn("ประตูตรวจ: ผ่าน", page)
+        self.assertIn("Ready to ship", page)
+        self.assertIn("ปล่อยใช้ได้", page)
 
     def test_verdict_line_inconclusive_gate(self):
         d = self._as_old_ref()
@@ -638,14 +639,14 @@ class OldArmAndVerdictLineTests(unittest.TestCase):
         page = self._render(d)
         self.assertIn('class="se-verdict-line se-verdict-inconclusive"', page)
         self.assertIn("The AI can now do 0 of 2 things", page)
-        self.assertIn("gate: inconclusive on #2 thai_typo", page)
-        self.assertIn("ประตูตรวจ: สรุปไม่ได้ที่ #2 ไทยพิมพ์ผิด", page)
+        self.assertIn("Cannot decide yet", page)
+        self.assertIn("ยังสรุปไม่ได้", page)
 
     def test_verdict_line_and_no_before_label_when_reference_is_none(self):
         page = self._render(sample())
         self.assertIn("The AI can now do 1 of 2 things", page)
-        self.assertIn("gate: block on #1 full", page)
-        self.assertIn("ประตูตรวจ: บล็อกที่ #1 แบบเต็ม", page)
+        self.assertIn("Not ready to ship", page)
+        self.assertIn("ยังปล่อยใช้ไม่ได้", page)
         markup = page.rsplit("</style>", 1)[1]
         self.assertNotIn("before the change", markup)
         self.assertNotIn("se-chip-old", markup)
@@ -753,7 +754,7 @@ class ThaiResultAndChecksTests(unittest.TestCase):
             self.assertEqual(run("render", str(ws.json), "-o", str(out))[0], 0)
             page = out.read_text(encoding="utf-8")
             for en, th in standard_reasons:
-                self.assertIn(f'<span data-l="en">{en}</span><span data-l="th">{th}</span>', page)
+                self.assertEqual(se.builtin_gate_reason_th(en), th)
             # Unknown reason falls back to English when absent from th.json
             self.assertIn('<span data-l="en">custom policy gate failed</span><span data-l="th">custom policy gate failed</span>', page)
             # Unknown reason uses th.json when provided
@@ -1082,6 +1083,136 @@ class Part3CapabilityOverviewTests(unittest.TestCase):
         self.assertNotIn("se-cap-fail", cap_table)
         self.assertNotIn("se-cap-partial", cap_table)
         self.assertNotIn("se-cmp-worse", cap_table)
+
+
+class Part4PlainVerdictTests(unittest.TestCase):
+    def _case(self, cid, behavior, ref_arm, ref_states, new_states):
+        return {
+            "id": cid,
+            "behavior": behavior,
+            "regression": cid == 1,
+            "variants": {
+                v: {ref_arm: rs, "new": ns}
+                for v, rs, ns in zip(se.VARIANTS, ref_states, new_states)
+            },
+        }
+
+    def _render_state(self, ref_arm, cases, gate, th_doc=None):
+        d = sample()
+        d["reference"] = ref_arm
+        d["reference_reason"] = None if ref_arm == "old" else "new capability"
+        d["arms"][0]["arm"] = ref_arm
+        d["arms"][0]["label"] = "Old version (snapshot)" if ref_arm == "old" else "No skill"
+        d["evals"] = cases
+        d["runs"] = []
+        d["arms"][0]["errored_runs"] = 0
+        d["arms"][1]["errored_runs"] = 0
+        d["gate"] = gate
+        with Workspace() as ws:
+            if th_doc is None:
+                (ws.root / "skill-eval.th.json").unlink()
+            else:
+                (ws.root / "skill-eval.th.json").write_text(json.dumps(th_doc, ensure_ascii=False), encoding="utf-8")
+            ws.write(d)
+            out = ws.root / "o.html"
+            code, _, err = run("render", str(ws.json), "-o", str(out))
+            self.assertEqual(code, 0, err)
+            return out.read_text(encoding="utf-8")
+
+    def test_blocked_single_case_uses_plain_sentence_case_link_and_no_repetition(self):
+        cases = [
+            self._case(1, "check tools before starting", "old", ("fail", "fail", "fail"), ("pass", "fail", "pass")),
+        ]
+        page = self._render_state(
+            "old", cases,
+            {"verdict": "block", "blocked_by": ["variant_failed"], "reasons": ["new arm fails: eval 1 short"]},
+            th_doc={"eval.1": {"source_hash": se.source_hash({"behavior": "check tools before starting"}),
+                               "text": {"behavior": "เช็กเครื่องมือก่อนเริ่มงาน"}}},
+        )
+        head = page.split('id="se-head"', 1)[1].split("</section>", 1)[0]
+        self.assertIn("ยังปล่อยใช้ไม่ได้", head)
+        self.assertIn('href="#case-1"', head)
+        self.assertIn("เช็กเครื่องมือก่อนเริ่มงาน", head)
+        self.assertIn("พลาดตอนสั่งแบบสั้น", head)
+        self.assertIn("Not ready to ship", head)
+        self.assertNotIn("ถูกบล็อกเพราะ", head)
+        self.assertNotIn("Blocked by", head)
+        self.assertNotIn("ประตูตรวจ", head)
+
+    def test_blocked_several_cases_renders_short_list_with_links(self):
+        cases = [
+            self._case(1, "first job", "old", ("pass", "pass", "pass"), ("fail", "pass", "fail")),
+            self._case(2, "second job", "old", ("pass", "pass", "pass"), ("pass", "fail", "pass")),
+        ]
+        page = self._render_state(
+            "old", cases,
+            {"verdict": "block", "blocked_by": ["variant_failed"], "reasons": ["new arm fails: eval 1 full, eval 1 thai_typo, eval 2 short"]},
+        )
+        verdict = page.split('class="se-verdict-line', 1)[1].split('class="se-meta-foot"', 1)[0]
+        self.assertIn("Not ready to ship", verdict)
+        self.assertIn("ยังปล่อยใช้ไม่ได้", verdict)
+        self.assertIn('<ul class="se-verdict-list">', verdict)
+        self.assertIn('href="#case-1"', verdict)
+        self.assertIn('href="#case-2"', verdict)
+
+    def test_passed_uses_plain_sentence(self):
+        cases = [
+            self._case(1, "first job", "old", ("fail", "fail", "fail"), ("pass", "pass", "pass")),
+        ]
+        page = self._render_state(
+            "old", cases,
+            {"verdict": "pass", "blocked_by": [], "reasons": ["every new-arm variant passes (3/3); old passes 0"]},
+        )
+        head = page.split('id="se-head"', 1)[1].split("</section>", 1)[0]
+        self.assertIn("ปล่อยใช้ได้", head)
+        self.assertIn("ทำได้ครบทุกเรื่อง", head)
+        self.assertIn("Ready to ship", head)
+        self.assertNotIn("เหตุผล", head)
+
+    def test_inconclusive_new_arm_missing_and_reference_incomplete(self):
+        cases_new = [
+            self._case(1, "first job", "old", ("pass", "pass", "pass"), ("pass", "error", "pass")),
+        ]
+        page_new = self._render_state(
+            "old", cases_new,
+            {"verdict": "inconclusive", "blocked_by": [], "reasons": ["new arm has no graded run for: eval 1 short (errored or not run)"]},
+        )
+        head_new = page_new.split('id="se-head"', 1)[1].split("</section>", 1)[0]
+        self.assertIn("ยังสรุปไม่ได้", head_new)
+        self.assertIn("เวอร์ชันใหม่", head_new)
+        self.assertIn("Cannot decide yet", head_new)
+        self.assertNotIn("เหตุผล", head_new)
+
+        cases_ref = [
+            self._case(1, "first job", "old", ("pass", "missing", "pass"), ("pass", "pass", "pass")),
+        ]
+        page_ref = self._render_state(
+            "old", cases_ref,
+            {"verdict": "inconclusive", "blocked_by": [], "reasons": ["old arm is incomplete, so new vs old cannot be checked"]},
+        )
+        head_ref = page_ref.split('id="se-head"', 1)[1].split("</section>", 1)[0]
+        self.assertIn("ยังสรุปไม่ได้", head_ref)
+        self.assertIn("เวอร์ชันเก่า", head_ref)
+        self.assertIn("old-version runs", head_ref)
+        self.assertNotIn("เหตุผล", head_ref)
+
+    def test_partial_run_and_unknown_reason_are_shown(self):
+        cases = [
+            self._case(1, "first job", "old", ("pass", "pass", "pass"), ("pass", "pass", "pass")),
+        ]
+        page = self._render_state(
+            "old", cases,
+            {"verdict": "inconclusive", "blocked_by": [],
+             "reasons": [
+                 "filtered run (3 of 24 case x variant cells): not a release gate; finish with one full run",
+                 "custom compliance sign-off missing",
+             ]},
+        )
+        head = page.split('id="se-head"', 1)[1].split("</section>", 1)[0]
+        self.assertIn("รันเพียงบางส่วน", head)
+        self.assertIn("Partial run", head)
+        # Unknown reason must still be shown, never dropped
+        self.assertIn("custom compliance sign-off missing", head)
 
 
 if __name__ == "__main__":

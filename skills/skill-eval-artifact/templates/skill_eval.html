@@ -43,7 +43,11 @@
 .se-gate { border-width: 2px; }
 .se-gate .badge { font-size: 14px; padding: 4px 12px; }
 .se-gate ul, .se-errored ul { margin: 4px 0 0; padding-left: 20px; }
-.se-verdict-line { margin: 8px 0 10px; padding: 8px 12px; border-radius: 6px; border: 1px solid var(--border); border-left-width: 4px; background: var(--surface-alt); color: var(--fg); font-size: 14px; font-weight: 600; }
+.se-verdict-line { display: flex; flex-wrap: nowrap; align-items: baseline; gap: 10px; margin: 8px 0 10px; padding: 10px 12px; border-radius: 6px; border: 1px solid var(--border); border-left-width: 4px; background: var(--surface-alt); color: var(--fg); font-size: 14px; font-weight: 400; }
+.se-verdict-line .badge { flex: none; }
+.se-verdict-body { min-width: 0; flex: 1 1 0; line-height: 1.5; }
+.se-verdict-body .se-cap-link { display: inline; text-decoration: underline; text-underline-offset: 2px; }
+.se-verdict-list { margin: 6px 0 0; padding-left: 18px; }
 .se-verdict-pass { border-left-color: var(--pass-bd); }
 .se-verdict-block { border-left-color: var(--block-bd); }
 .se-verdict-inconclusive { border-left-color: var(--inconclusive-bd); }
@@ -119,6 +123,7 @@ details.se-grade[open] > summary.se-grade-line::before { content: "\25BE"; }
   .se-cap-table td { display: inline-flex; align-items: center; border: none; padding: 0; width: auto; white-space: normal; }
   .se-cap-table td:first-child { flex: 1 0 100%; }
   .se-cap-mob-lbl { display: inline; }
+  .se-verdict-line { flex-wrap: wrap; gap: 6px 8px; }
   .se-chat { padding: 10px 12px; gap: 10px; }
   .se-msg { max-width: 94%; padding: 8px 12px; }
   .se-tools { max-width: 94%; width: auto; padding: 6px 10px; }
@@ -258,7 +263,7 @@ details.se-grade[open] > summary.se-grade-line::before { content: "\25BE"; }
 </tr>
 <!--/part-->
 <!--part:verdict_line-->
-<p class="se-verdict-line se-verdict-{{verdict}}"><span class="badge {{chip}}">{{label}}</span> {{text}}</p>
+<div class="se-verdict-line se-verdict-{{verdict}}"><span class="badge {{chip}}">{{label}}</span><div class="se-verdict-body">{{body}}</div></div>
 <!--/part-->
 <!--part:reason-->
 <div class="muted"><strong>{{ui:se_ref_reason}}:</strong> {{reason}}</div>

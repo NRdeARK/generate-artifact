@@ -828,27 +828,100 @@ class SkillEvalSite(_Renderer):
         table = self.part("cap_table", cmp_head=cmp_head, rows="".join(rows)) if rows else ""
         return headline, table
 
+    def _case_behavior_pair(self, case):
+        en = _s(case.get("behavior"))
+        key = f"eval.{case.get('id')}"
+        entry = self.th_text.get(key)
+        text = entry.get("text") if isinstance(entry, dict) else None
+        thai = text.get("behavior") if isinstance(text, dict) else None
+        return esc(en), esc(thai if th_usable(thai) else en)
+
+    def _case_link(self, case, label_html):
+        cid = esc(str(case.get("id")))
+        return f'<a class="se-cap-link" href="#case-{cid}">{label_html}</a>'
+
+    def _variants_en(self, vs):
+        names = {"full": "full", "short": "short", "thai_typo": "Thai with typos"}
+        if len(vs) == 1:
+            return f"the {names.get(vs[0], vs[0])} prompt"
+        return ", ".join(names.get(v, v) for v in vs) + " prompts"
+
+    def _variants_th(self, vs):
+        return ", ".join(VARIANT_TH.get(v, v) for v in vs)
+
+    def _grouped_hits(self, arm_name, wanted):
+        out = []
+        for case in self.cases:
+            cell_map = _dict(case.get("variants"))
+            vs = [v for v in VARIANTS if _dict(cell_map.get(v)).get(arm_name) in wanted]
+            if vs:
+                out.append((case, vs))
+        return out
+
     def verdict_line(self):
-        gate = _dict(self.data.get("gate"))
-        verdict = gate.get("verdict") if gate.get("verdict") in VERDICTS else "inconclusive"
-        hits = self._verdict_targets(verdict)
-        if hits:
-            shown = hits[:3]
-            en_list = ", ".join(f"#{cid} {v}" for cid, v in shown)
-            th_list = ", ".join(f"#{cid} {VARIANT_TH.get(v, v)}" for cid, v in shown)
-            if len(hits) > 3:
-                extra = len(hits) - 3
-                en_list += f" (+{extra} more)"
-                th_list += f" (+อีก {extra})"
-            en_txt = f"gate: {verdict} on {en_list}"
-            th_verb = {"block": "บล็อกที่", "inconclusive": "สรุปไม่ได้ที่"}.get(verdict, verdict)
-            th_txt = f"ประตูตรวจ: {th_verb} {th_list}"
+        d, gate = self.data, _dict(self.data.get("gate"))
+        raw_verdict = gate.get("verdict")
+        verdict = raw_verdict if raw_verdict in VERDICTS else "inconclusive"
+        reference = d.get("reference") if d.get("reference") in ("none", "old") else "none"
+        raw_reasons = [r for r in _list(gate.get("reasons")) if isinstance(r, str)]
+        filtered_match = next((_GATE_FILTERED_RE.match(r) for r in raw_reasons if _GATE_FILTERED_RE.match(r)), None)
+
+        if raw_verdict == "partial" or filtered_match is not None:
+            if filtered_match is not None:
+                sel, total = filtered_match.groups()
+                en_html = f"<strong>Partial run</strong> — only {sel} of {total} checks were run, so this cannot clear a release; finish with one full run."
+                th_html = f"<strong>รันเพียงบางส่วน</strong> — ทดสอบไปแค่ {sel} จาก {total} รายการ จึงยังใช้ตัดสินปล่อยงานไม่ได้ ต้องรันครบทั้งชุด 1 ครั้ง"
+            else:
+                en_html = "<strong>Partial run</strong> — only part of the set was run, so this cannot clear a release."
+                th_html = "<strong>รันเพียงบางส่วน</strong> — ทดสอบเพียงบางส่วนของชุด จึงยังใช้ตัดสินปล่อยงานไม่ได้"
+        elif verdict == "pass":
+            en_html = "<strong>Ready to ship</strong> — all cases pass."
+            th_html = "<strong>ปล่อยใช้ได้</strong> ทำได้ครบทุกเรื่อง"
+        elif verdict == "block":
+            failed = self._grouped_hits("new", ("fail",))
+            if not failed:
+                failed = self._grouped_hits("new", ("fail", "error", "missing"))
+            if len(failed) == 1:
+                case, vs = failed[0]
+                en_b, th_b = self._case_behavior_pair(case)
+                en_html = f"<strong>Not ready to ship</strong> because '{self._case_link(case, en_b)}' failed on {self._variants_en(vs)}."
+                th_html = f"<strong>ยังปล่อยใช้ไม่ได้</strong> เพราะเรื่อง '{self._case_link(case, th_b)}' พลาดตอนสั่ง{self._variants_th(vs)}"
+            elif len(failed) > 1:
+                en_lis = "".join(f"<li>'{self._case_link(c, self._case_behavior_pair(c)[0])}' ({self._variants_en(vs)})</li>" for c, vs in failed)
+                th_lis = "".join(f"<li>'{self._case_link(c, self._case_behavior_pair(c)[1])}' (พลาดตอนสั่ง{self._variants_th(vs)})</li>" for c, vs in failed)
+                en_html = f"<strong>Not ready to ship</strong> because these cases failed:<ul class=\"se-verdict-list\">{en_lis}</ul>"
+                th_html = f"<strong>ยังปล่อยใช้ไม่ได้</strong> เพราะเรื่องเหล่านี้ยังไม่ผ่าน:<ul class=\"se-verdict-list\">{th_lis}</ul>"
+            else:
+                en_html = "<strong>Not ready to ship</strong> because a required check failed."
+                th_html = "<strong>ยังปล่อยใช้ไม่ได้</strong> เพราะมีเงื่อนไขที่ยังไม่ผ่าน"
         else:
-            en_txt = f"gate: {verdict}"
-            th_verb = {"pass": "ผ่าน", "block": "บล็อก", "inconclusive": "สรุปไม่ได้"}[verdict]
-            th_txt = f"ประตูตรวจ: {th_verb}"
+            new_missing = self._grouped_hits("new", ("error", "missing"))
+            ref_missing = self._grouped_hits(reference, ("error", "missing"))
+            if new_missing:
+                if len(new_missing) == 1:
+                    case, vs = new_missing[0]
+                    en_b, th_b = self._case_behavior_pair(case)
+                    en_html = f"<strong>Cannot decide yet</strong> because the new-version run for '{self._case_link(case, en_b)}' did not finish ({self._variants_en(vs)})."
+                    th_html = f"<strong>ยังสรุปไม่ได้</strong> เพราะการรันของเวอร์ชันใหม่ในเรื่อง '{self._case_link(case, th_b)}' ยังไม่สมบูรณ์ ({self._variants_th(vs)})"
+                else:
+                    en_lis = "".join(f"<li>'{self._case_link(c, self._case_behavior_pair(c)[0])}' ({self._variants_en(vs)})</li>" for c, vs in new_missing)
+                    th_lis = "".join(f"<li>'{self._case_link(c, self._case_behavior_pair(c)[1])}' ({self._variants_th(vs)})</li>" for c, vs in new_missing)
+                    en_html = f"<strong>Cannot decide yet</strong> because some new-version runs did not finish:<ul class=\"se-verdict-list\">{en_lis}</ul>"
+                    th_html = f"<strong>ยังสรุปไม่ได้</strong> เพราะบางการรันของเวอร์ชันใหม่ยังไม่สมบูรณ์:<ul class=\"se-verdict-list\">{th_lis}</ul>"
+            elif ref_missing or any(_GATE_INCOMPLETE_RE.match(r) for r in raw_reasons):
+                if reference == "old":
+                    en_html = "<strong>Cannot decide yet</strong> because some old-version runs are missing, so it cannot be compared yet."
+                    th_html = "<strong>ยังสรุปไม่ได้</strong> เพราะการรันของเวอร์ชันเก่ายังไม่ครบ จึงยังเทียบไม่ได้"
+                else:
+                    en_html = "<strong>Cannot decide yet</strong> because some baseline (no-skill) runs are missing, so it cannot be compared yet."
+                    th_html = "<strong>ยังสรุปไม่ได้</strong> เพราะการรันแบบไม่มีสกิลยังไม่ครบ จึงยังเทียบไม่ได้"
+            else:
+                en_html = "<strong>Cannot decide yet</strong> because some required runs are missing or did not finish."
+                th_html = "<strong>ยังสรุปไม่ได้</strong> เพราะยังขาดผลการรันที่ต้องใช้ตรวจ"
+
+        body = f'<div data-l="en">{en_html}</div><div data-l="th">{th_html}</div>'
         return self.part("verdict_line", verdict=verdict, chip=VERDICT_CHIP[verdict],
-                         label=self.ui(f"se_verdict_{verdict}"), text=self.bi(en_txt, th_txt))
+                         label=self.ui(f"se_verdict_{verdict}"), body=body)
 
     def head_card(self):
         d, skill, gate = self.data, _dict(self.data.get("skill")), _dict(self.data.get("gate"))
@@ -858,14 +931,10 @@ class SkillEvalSite(_Renderer):
         models = _dict(d.get("models"))
         verdict = gate.get("verdict") if gate.get("verdict") in VERDICTS else "inconclusive"
         headline, cap_table = self.capability_overview(reference)
-        blocked = "".join(f"<li>{self.ui('se_blocked_' + b) if b in BLOCKED_BY else esc(_s(b))}</li>" for b in _list(gate.get("blocked_by")))
-        def render_reason(i, r):
-            raw = _s(r)
-            built = builtin_gate_reason_th(raw)
-            if built is not None:
-                return self.bi(raw, built)
-            return self.tx("gate", str(i), fmt=esc) or esc(raw)
-        reasons = "".join(f"<li>{render_reason(i, r)}</li>" for i, r in enumerate(_list(gate.get("reasons"))))
+        extra_blocked = [b for b in _list(gate.get("blocked_by")) if not (verdict == "block" and b == "variant_failed")]
+        blocked = "".join(f"<li>{self.ui('se_blocked_' + b) if b in BLOCKED_BY else esc(_s(b))}</li>" for b in extra_blocked)
+        extra_reasons = [(i, r) for i, r in enumerate(_list(gate.get("reasons"))) if isinstance(r, str) and r.strip() and builtin_gate_reason_th(r) is None]
+        reasons = "".join(f"<li>{self.tx('gate', str(i), fmt=esc) or esc(r)}</li>" for i, r in extra_reasons)
         return self.part("head", verdict=verdict, headline=headline, cap_table=cap_table,
                          verdict_line=self.verdict_line(),
                          name=esc(_s(skill.get("name"))), mode=self.chip("", f"se_mode_{mode}"), goal=self.tx("goal", "goal", block=True),

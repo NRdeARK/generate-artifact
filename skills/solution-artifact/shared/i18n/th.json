@@ -24,7 +24,7 @@
   "se_runner": "โมเดลที่รัน",
   "se_grader": "โมเดลที่ตรวจ",
   "se_generated": "สร้างเมื่อ",
-  "se_gate": "ประตูตรวจ",
+  "se_gate": "สรุปผล",
   "se_verdict_pass": "ผ่าน",
   "se_verdict_block": "ไม่ผ่าน (บล็อก)",
   "se_verdict_inconclusive": "สรุปไม่ได้",

@@ -24,7 +24,7 @@
   "se_runner": "Runner model",
   "se_grader": "Grader model",
   "se_generated": "Generated",
-  "se_gate": "Gate",
+  "se_gate": "Summary",
   "se_verdict_pass": "PASS",
   "se_verdict_block": "BLOCK",
   "se_verdict_inconclusive": "INCONCLUSIVE",

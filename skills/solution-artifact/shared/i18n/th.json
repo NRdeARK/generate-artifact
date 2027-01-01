@@ -63,6 +63,7 @@
   "se_chat_assistant": "ผู้ช่วย",
   "se_tool": "เครื่องมือ",
   "se_tool_result": "ผลลัพธ์",
+  "se_prompt_wrapper": "คำสั่งระบบที่เพิ่มรอบพรอมต์",
   "se_show_all": "(แสดงทั้งหมด)",
   "se_no_transcript": "ไม่พบ transcript.md จึงแสดงบทสนทนาไม่ได้",
   "se_bad_transcript": "อ่าน transcript.md ไม่ได้ ({reason}) จึงแสดงบทสนทนาไม่ได้",

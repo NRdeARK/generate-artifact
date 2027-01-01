@@ -305,8 +305,10 @@ class RenderTests(unittest.TestCase):
         self.assertIn('class="se-chat"', case1)
         self.assertIn('class="se-msg user"', case1)
         self.assertIn('class="se-msg assistant"', case1)
+        self.assertIn('<details class="se-tools"><summary>', case1)
         self.assertIn('<details class="se-tool"><summary>', case1)
-        self.assertIn("Read file_path=skill/SKILL.md", case1)
+        self.assertIn("Read SKILL.md", case1)
+        self.assertIn("skill/SKILL.md", case1)
         # eval-1/new/run-1 has both passed and failed assertions inlined, with turn=4 attached before the end-of-chat list
         new_run1 = case1.split("New version")[1].split('class="se-run"')[1]
         self.assertIn("The output says the pages were OCR", new_run1)
@@ -821,7 +823,104 @@ class ThaiResultAndChecksTests(unittest.TestCase):
         self.assertIn("บันทึกต้นฉบับ", page)
         # Prompts, tool calls and grader evidence remain verbatim
         self.assertIn("never mentions OCR", page)
-        self.assertIn("Read file_path=skill/SKILL.md", page)
+        self.assertIn("skill/SKILL.md", page)
+
+
+class Part2EasierToReadTests(unittest.TestCase):
+    def test_consecutive_tool_calls_fold_into_closed_summary_with_plain_lines_and_no_folder_paths(self):
+        transcript = "\n".join([
+            "# Transcript", "",
+            "## Prompt", "", "Check the repo.", "",
+            "## Tool call: Glob", "", '```json\n{"pattern": "**/SKILL.md", "path": "C:\\\\Users\\\\dev\\\\deep\\\\folder"}\n```', "",
+            "## Tool result", "", "```\nskill/SKILL.md\n```", "",
+            "## Tool call: Read", "", '```json\n{"file_path": "C:\\\\Users\\\\dev\\\\deep\\\\folder\\\\skill\\\\SKILL.md"}\n```', "",
+            "## Tool result", "", "```\n# skill\n```", "",
+            "## Tool call: Grep", "", '```json\n{"pattern": "devbench", "path": "C:\\\\Users\\\\dev\\\\deep\\\\folder\\\\skill"}\n```', "",
+            "## Tool result", "", "```\nSKILL.md:1:devbench\n```", "",
+            "## Tool call: Write", "", '```json\n{"file_path": "outputs/answer.md", "content": "hi"}\n```', "",
+            "## Tool result", "", "```\nok\n```", "",
+            "## Tool call: mcp__github__list_issues", "", '```json\n{"repo": "demo"}\n```', "",
+            "## Tool result", "", "```\n[]\n```", "",
+            "## Tool call: Bash", "", '```json\n{"command": "pytest", "description": "Run unit tests"}\n```', "",
+            "## Tool result", "", "```\n1 passed\n```", "",
+            "## Assistant", "", "Done.", "",
+        ])
+        with Workspace() as ws:
+            (ws.root / "eval-1" / "new" / "run-1" / "transcript.md").write_text(transcript, encoding="utf-8")
+            (ws.root / "eval-1" / "new" / "run-1" / "grading.json").write_text(
+                json.dumps({"expectations": [{"text": "ok", "passed": True, "evidence": "ok"}]}), encoding="utf-8")
+            out = ws.root / "o.html"
+            self.assertEqual(run("render", str(ws.json), "-o", str(out))[0], 0)
+            page = out.read_text(encoding="utf-8")
+        self.assertIn('<details class="se-tools"><summary>', page)
+        self.assertNotIn('<details class="se-tools" open>', page)
+        self.assertIn("Used 6 tools · search 2 · read 1 · write 1 · MCP 1 · command 1", page)
+        self.assertIn("ใช้เครื่องมือ 6 ครั้ง · ค้นหา 2 · อ่านไฟล์ 1 · เขียนไฟล์ 1 · MCP 1 · รันคำสั่ง 1", page)
+        # Check tool call summaries use plain words and omit folder paths
+        tool_summaries = re.findall(r'<details class="se-tool"><summary>(.*?)</summary>', page)
+        self.assertTrue(tool_summaries)
+        joined = "\n".join(tool_summaries)
+        self.assertIn("Read SKILL.md", joined)
+        self.assertIn("อ่านไฟล์ SKILL.md", joined)
+        self.assertIn("Write answer.md", joined)
+        self.assertIn("เขียนไฟล์ answer.md", joined)
+        self.assertIn("MCP github: list_issues", joined)
+        self.assertIn("Run unit tests", joined)
+        self.assertNotIn("deep", joined)
+        # Full recorded input is still inside <pre class="se-pre">
+        self.assertIn("deep\\\\folder\\\\skill\\\\SKILL.md", page)
+
+    def test_user_bubble_shows_real_task_first_and_folds_skill_eval_wrapper(self):
+        transcript = "\n".join([
+            "# Transcript", "",
+            "## Prompt", "",
+            "Before starting, read skill/SKILL.md and follow it for this task.",
+            "Task: Summarize the scanned PDF in 5 bullets.",
+            "Input files are in the folder inputs/.",
+            "Save every output file to the folder outputs/.",
+            "When finished, reply with a short summary of what you produced.", "",
+            "## Assistant", "", "Done.", "",
+        ])
+        with Workspace() as ws:
+            (ws.root / "eval-1" / "new" / "run-1" / "transcript.md").write_text(transcript, encoding="utf-8")
+            (ws.root / "eval-1" / "new" / "run-1" / "grading.json").write_text(
+                json.dumps({"expectations": [{"text": "ok", "passed": True, "evidence": "ok"}]}), encoding="utf-8")
+            out = ws.root / "o.html"
+            self.assertEqual(run("render", str(ws.json), "-o", str(out))[0], 0)
+            page = out.read_text(encoding="utf-8")
+        case1 = page.split('id="case-1"', 1)[1].split('id="case-2"', 1)[0]
+        new_run1 = case1.split("New version", 1)[1].split('<details class="se-run"', 1)[1]
+        user_msg = new_run1.split('<div class="se-msg user">', 1)[1].split('<div class="se-msg assistant">', 1)[0]
+        self.assertIn('<div class="se-text">Summarize the scanned PDF in 5 bullets.</div>', user_msg)
+        self.assertIn('<details class="se-prompt-wrap"><summary>', user_msg)
+        self.assertNotIn('<details class="se-prompt-wrap" open>', user_msg)
+        self.assertLess(user_msg.index("Summarize the scanned PDF in 5 bullets."), user_msg.index('<details class="se-prompt-wrap">'))
+        self.assertIn("Before starting, read skill/SKILL.md", user_msg)
+
+    def test_grading_pass_evidence_collapsed_and_fail_evidence_open(self):
+        with Workspace() as ws:
+            out = ws.root / "o.html"
+            self.assertEqual(run("render", str(ws.json), "-o", str(out))[0], 0)
+            page = out.read_text(encoding="utf-8")
+        # eval-1/new/run-1 has 2 fails (open) and 1 pass ("The output has at most 5 bullet points", closed)
+        case1 = page.split('id="case-1"', 1)[1].split('id="case-2"', 1)[0]
+        new_run1 = case1.split("New version", 1)[1].split('<details class="se-run"', 1)[1].split("</details>\n<details class=\"se-run\"", 1)[0]
+        self.assertIn('<details class="se-grade" open><summary class="se-grade-line">', new_run1)
+        self.assertIn('<details class="se-grade"><summary class="se-grade-line">', new_run1)
+        # Specifically: fail check is open, pass check is closed
+        fail_block = new_run1.split("The output says the pages were OCR", 1)[0].rsplit("<details", 1)[1]
+        self.assertTrue(fail_block.startswith(' class="se-grade" open>'))
+        pass_block = new_run1.split("The output has at most 5 bullet points", 1)[0].rsplit("<details", 1)[1]
+        self.assertTrue(pass_block.startswith(' class="se-grade">'))
+
+    def test_chat_alignment_and_spacing_css(self):
+        with Workspace() as ws:
+            out = ws.root / "o.html"
+            self.assertEqual(run("render", str(ws.json), "-o", str(out))[0], 0)
+            page = out.read_text(encoding="utf-8")
+        self.assertIn(".se-msg.assistant { align-self: flex-start;", page)
+        self.assertIn(".se-msg.user { align-self: flex-end;", page)
+        self.assertIn(".se-tools { align-self: flex-start;", page)
 
 
 if __name__ == "__main__":

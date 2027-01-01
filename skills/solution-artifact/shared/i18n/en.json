@@ -63,6 +63,7 @@
   "se_chat_assistant": "Assistant",
   "se_tool": "Tool",
   "se_tool_result": "Result",
+  "se_prompt_wrapper": "Runner instructions (added around the prompt)",
   "se_show_all": "(show all)",
   "se_no_transcript": "transcript.md not found, so the conversation cannot be shown.",
   "se_bad_transcript": "transcript.md is unreadable ({reason}), so the conversation cannot be shown.",

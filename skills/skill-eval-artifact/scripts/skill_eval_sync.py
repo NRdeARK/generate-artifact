@@ -502,6 +502,141 @@ def short_args(args):
     return args if len(args) <= SNIPPET else args[:SNIPPET - 3] + "..."
 
 
+_PROMPT_PREFIX_LINES = {
+    "Before starting, read skill/SKILL.md and follow it for this task.",
+}
+_PROMPT_SUFFIX_LINES = {
+    "Input files are in the folder inputs/.",
+    "Save every output file to the folder outputs/.",
+    "When finished, reply with a short summary of what you produced.",
+}
+
+
+def split_eval_prompt(text):
+    """Separate the real task text from the fixed boilerplate lines skill-eval.py wraps around it."""
+    lines = text.strip().split("\n")
+    lead, trail = [], []
+    while lines and lines[0].strip() in _PROMPT_PREFIX_LINES:
+        lead.append(lines.pop(0).strip())
+    while lines and lines[-1].strip() in _PROMPT_SUFFIX_LINES:
+        trail.insert(0, lines.pop().strip())
+    middle = "\n".join(lines).strip()
+    if middle.startswith("Task: ") and (lead or trail):
+        return middle[len("Task: "):].strip(), lead + trail
+    return text.strip(), []
+
+
+_MCP_RE = re.compile(r"^mcp(?:__|[:/])([^_:/]+?)(?:__|[:/])(.+)$")
+
+
+def _basename(path):
+    """File name only, without any folder path (handles both / and \\)."""
+    if not isinstance(path, str) or not path.strip():
+        return ""
+    parts = [p for p in re.split(r"[\\/]+", path.strip()) if p]
+    return parts[-1] if parts else ""
+
+
+def _parse_tool_args(args):
+    try:
+        data = json.loads(args)
+    except (ValueError, TypeError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def tool_category(name):
+    """(key, en_label, th_label) for grouping consecutive tool calls."""
+    raw = (name or "").strip()
+    low = raw.lower()
+    if low == "read":
+        return "read", "read", "อ่านไฟล์"
+    if low == "write":
+        return "write", "write", "เขียนไฟล์"
+    if low in ("edit", "multiedit", "notebookedit"):
+        return "edit", "edit", "แก้ไฟล์"
+    if low in ("glob", "grep"):
+        return "search", "search", "ค้นหา"
+    if low == "bash":
+        return "cmd", "command", "รันคำสั่ง"
+    if low in ("websearch", "webfetch"):
+        return "web", "web", "ค้นเว็บ"
+    if _MCP_RE.match(raw):
+        return "mcp", "MCP", "MCP"
+    return f"other:{low or 'tool'}", raw or "tool", raw or "เครื่องมือ"
+
+
+def _clip(text, limit=60):
+    text = " ".join(str(text).split())
+    return text if len(text) <= limit else text[:limit - 3] + "..."
+
+
+def tool_plain_label(name, args):
+    """(en_label, th_label) in plain words: description if present, else MCP server+tool, else verb + file name."""
+    raw = (name or "").strip()
+    data = _parse_tool_args(args)
+    desc = data.get("description")
+    if isinstance(desc, str) and desc.strip():
+        short = _clip(desc.strip(), 100)
+        return short, short
+    m = _MCP_RE.match(raw)
+    if m:
+        label = f"MCP {m.group(1)}: {m.group(2)}"
+        return label, label
+    low = raw.lower()
+    if low == "read":
+        fname = _basename(data.get("file_path") or data.get("path"))
+        return (f"Read {fname}", f"อ่านไฟล์ {fname}") if fname else ("Read file", "อ่านไฟล์")
+    if low == "write":
+        fname = _basename(data.get("file_path") or data.get("path"))
+        return (f"Write {fname}", f"เขียนไฟล์ {fname}") if fname else ("Write file", "เขียนไฟล์")
+    if low in ("edit", "multiedit", "notebookedit"):
+        fname = _basename(data.get("file_path") or data.get("path"))
+        return (f"Edit {fname}", f"แก้ไฟล์ {fname}") if fname else ("Edit file", "แก้ไฟล์")
+    if low == "glob":
+        pat = data.get("pattern")
+        if isinstance(pat, str) and pat.strip():
+            short = _clip(pat.strip(), 50)
+            return f"Find files ({short})", f"ค้นหาไฟล์ ({short})"
+        return "Find files", "ค้นหาไฟล์"
+    if low == "grep":
+        pat = data.get("pattern")
+        if isinstance(pat, str) and pat.strip():
+            short = _clip(pat.strip(), 50)
+            return f'Search "{short}"', f'ค้นหา "{short}"'
+        return "Search text", "ค้นหาข้อความ"
+    if low == "bash":
+        cmd = data.get("command")
+        if isinstance(cmd, str) and cmd.strip():
+            short = _clip(cmd.strip(), 60)
+            return f"Run: {short}", f"รันคำสั่ง: {short}"
+        return "Run command", "รันคำสั่ง"
+    if low in ("websearch", "webfetch"):
+        q = data.get("query") or data.get("url")
+        if isinstance(q, str) and q.strip():
+            short = _clip(q.strip(), 60)
+            return f"Web: {short}", f"ค้นเว็บ: {short}"
+        return "Web lookup", "ค้นเว็บ"
+    if raw:
+        return raw, raw
+    return None, None
+
+
+def tool_group_summary(turns):
+    """(en_summary, th_summary) for a contiguous run of tool calls."""
+    counts, labels = {}, {}
+    for t in turns:
+        key, en_l, th_l = tool_category(t.get("name"))
+        counts[key] = counts.get(key, 0) + 1
+        labels[key] = (en_l, th_l)
+    total = len(turns)
+    en_head = f"Used {total} tool" if total == 1 else f"Used {total} tools"
+    th_head = f"ใช้เครื่องมือ {total} ครั้ง"
+    en_parts = [f"{labels[k][0]} {c}" for k, c in counts.items()]
+    th_parts = [f"{labels[k][1]} {c}" for k, c in counts.items()]
+    return " · ".join([en_head] + en_parts), " · ".join([th_head] + th_parts)
+
+
 # --------------------------------------------------------------------------- rendering
 
 def fmt_pct(stat):
@@ -715,27 +850,61 @@ class SkillEvalSite(_Renderer):
         return self.part("results", arms=self.arms_table(), matrix_note=matrix_note, matrix=self.matrix(), errored=self.errored_runs())
 
     # --- cases: each run as a conversation with its grading
+    def tool_item(self, turn):
+        en_label, th_label = tool_plain_label(turn.get("name"), turn.get("args", ""))
+        label = self.bi(en_label, th_label) if en_label is not None else self.ui("se_tool")
+        result = self.part("tool_result", result=esc(turn["result"])) if turn["result"] else ""
+        return self.part("tool", label=label, full=esc(turn["args"]), result=result)
+
+    def tool_group(self, turns):
+        en_sum, th_sum = tool_group_summary(turns)
+        items = "".join(self.tool_item(t) for t in turns)
+        return self.part("tools", summary=self.bi(en_sum, th_sum), items=items)
+
     def chat_turn(self, turn):
         if turn["role"] == "tool":
-            result = self.part("tool_result", result=esc(turn["result"])) if turn["result"] else ""
-            return self.part("tool", name=esc(turn["name"] or "?"), args=esc(short_args(turn["args"])), full=esc(turn["args"]), result=result)
+            return self.tool_group([turn])
+        if turn["role"] == "user":
+            task_text, wrapper = split_eval_prompt(turn["text"])
+            body = self.text_block(task_text)
+            if wrapper:
+                body += self.part("prompt_wrap", body=esc("\n".join(wrapper)))
+            return self.part("msg", role="user", who=self.ui("se_chat_user"), body=body)
         return self.part("msg", role=turn["role"], who=self.ui(f"se_chat_{turn['role']}"), body=self.text_block(turn["text"]))
 
     def grade_item(self, case_id, item, muted=False):
         text, passed, evidence, _turn = item
         idx = self.check_index.get((case_id, text))
         label = self.tx(f"eval.{case_id}.checks", idx) if idx is not None else esc(text)
-        return self.part("grade_item", chip=self.cell_chip("pass" if passed else "fail", muted=muted), text=label, reason=self.text_block(evidence) if evidence.strip() else "")
+        chip = self.cell_chip("pass" if passed else "fail", muted=muted)
+        if not evidence.strip():
+            return self.part("grade_item_plain", chip=chip, text=label)
+        open_attr = "" if passed else " open"
+        return self.part("grade_item", open_attr=open_attr, chip=chip, text=label, reason=f'<div class="se-text">{esc(evidence.strip())}</div>')
 
     def chat(self, case_id, turns, items, muted=False):
         """Render the conversation panel and a separate grading panel below it (turn-attached assertions stay under their turn)."""
         by_turn = {}
         for item in items:
             by_turn.setdefault(item[3] if isinstance(item[3], int) and 1 <= item[3] <= len(turns) else None, []).append(item)
-        chat_parts = []
+        chat_parts, pending_tools = [], []
+
+        def flush_tools():
+            if pending_tools:
+                chat_parts.append(self.tool_group(pending_tools))
+                pending_tools.clear()
+
         for n, turn in enumerate(turns, 1):
-            chat_parts.append(self.chat_turn(turn))
-            chat_parts += [self.grade_item(case_id, i, muted=muted) for i in by_turn.get(n, [])]
+            if turn["role"] == "tool":
+                pending_tools.append(turn)
+                if by_turn.get(n):
+                    flush_tools()
+                    chat_parts += [self.grade_item(case_id, i, muted=muted) for i in by_turn[n]]
+            else:
+                flush_tools()
+                chat_parts.append(self.chat_turn(turn))
+                chat_parts += [self.grade_item(case_id, i, muted=muted) for i in by_turn.get(n, [])]
+        flush_tools()
         chat_html = self.part("chat", turns="".join(chat_parts)) if chat_parts else ""
         grade_html = self.part("grade_block", title=self.ui("se_grading"), items="".join(self.grade_item(case_id, i, muted=muted) for i in by_turn[None])) if by_turn.get(None) else ""
         return chat_html + grade_html

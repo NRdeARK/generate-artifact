@@ -59,15 +59,21 @@
 .se-run-head .badge, .se-run-head > span { margin-left: 6px; vertical-align: middle; }
 .se-err { color: var(--concern-fg); margin: 8px 0 0; }
 .se-error-row { border-top: 1px solid var(--border); padding: 6px 0; }
-.se-chat { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; padding: 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
-.se-msg { max-width: 92%; padding: 6px 10px; border-radius: 10px; border: 1px solid var(--border); background: var(--bg); }
+.se-chat { display: flex; flex-direction: column; gap: 12px; margin-top: 10px; padding: 14px 16px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+.se-msg { width: fit-content; max-width: 82%; padding: 10px 14px; border-radius: 10px; border: 1px solid var(--border); background: var(--bg); line-height: 1.55; }
 .se-msg.user { align-self: flex-end; background: var(--surface-alt); }
-.se-role { font-size: 11px; letter-spacing: 0.05em; text-transform: uppercase; color: var(--fg-muted); }
+.se-msg.assistant { align-self: flex-start; background: var(--bg); }
+.se-role { font-size: 11px; letter-spacing: 0.05em; text-transform: uppercase; color: var(--fg-muted); margin-bottom: 4px; }
 .se-panel-head { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--fg-muted); padding-bottom: 6px; border-bottom: 1px solid var(--border); }
 .se-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.se-prompt-wrap { margin-top: 8px; font-size: 12px; color: var(--fg-muted); }
+.se-prompt-wrap > summary { cursor: pointer; }
+.se-tools { align-self: flex-start; max-width: 82%; width: 100%; border: 1px dashed var(--border); border-radius: 8px; padding: 7px 12px; background: var(--surface-alt); font-size: 13px; }
+.se-tools > summary { cursor: pointer; color: var(--fg-muted); font-weight: 500; line-height: 1.45; }
+.se-tools-list { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
 .se-tool, .se-long { font-size: 13px; }
-.se-tool { border: 1px dashed var(--border); border-radius: 6px; padding: 4px 8px; background: var(--bg); }
-.se-tool > summary { font-family: var(--font-mono); font-size: 12px; overflow-wrap: anywhere; }
+.se-tool { border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; background: var(--bg); }
+.se-tool > summary { font-size: 13px; overflow-wrap: anywhere; font-weight: 500; }
 .se-long > summary { color: var(--fg-muted); overflow-wrap: anywhere; }
 .se-tool > summary, .se-long > summary { cursor: pointer; }
 .se-pre { margin: 4px 0 0; padding: 6px 8px; max-height: 320px; overflow: auto; background: var(--surface-alt); border-radius: 4px; font-family: var(--font-mono); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -75,10 +81,17 @@
 .se-grade { display: flex; flex-direction: column; gap: 2px; padding: 6px 10px; border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: 6px; background: var(--surface-alt); margin: 2px 0 4px 16px; font-size: 13px; }
 .se-grades .se-grade { border: none; border-top: 1px solid var(--border); border-radius: 0; background: transparent; margin: 0; padding: 6px 0 2px; }
 .se-grades .se-panel-head + .se-grade { border-top: none; padding-top: 2px; }
-.se-grade-line { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
-.se-reason { color: var(--fg-muted); }
+.se-grade-line { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; font-weight: 400; }
+details.se-grade > summary.se-grade-line { list-style: none; cursor: pointer; }
+details.se-grade > summary.se-grade-line::-webkit-details-marker { display: none; }
+details.se-grade > summary.se-grade-line::before { content: "\25B8"; color: var(--fg-muted); font-size: 11px; flex: none; }
+details.se-grade[open] > summary.se-grade-line::before { content: "\25BE"; }
+.se-reason { color: var(--fg-muted); margin-top: 4px; padding-left: 16px; }
 @media (max-width: 760px) {
-  .se-msg { max-width: 100%; }
+  .se-chat { padding: 10px 12px; gap: 10px; }
+  .se-msg { max-width: 94%; padding: 8px 12px; }
+  .se-tools { max-width: 94%; width: auto; padding: 6px 10px; }
+  .se-grades { padding: 10px 12px; }
   .se-desk-ico { display: none; }
   .se-mob-ico { display: inline; }
   .se-split { flex-direction: column; align-items: stretch; }
@@ -245,8 +258,14 @@
 <!--part:long-->
 <details class="se-long"><summary>{{snippet}} … <span class="muted">{{ui:se_show_all}}</span></summary><div class="se-text">{{body}}</div></details>
 <!--/part-->
+<!--part:prompt_wrap-->
+<details class="se-prompt-wrap"><summary>{{ui:se_prompt_wrapper}}</summary><pre class="se-pre">{{body}}</pre></details>
+<!--/part-->
+<!--part:tools-->
+<details class="se-tools"><summary>{{summary}}</summary><div class="se-tools-list">{{items}}</div></details>
+<!--/part-->
 <!--part:tool-->
-<details class="se-tool"><summary>{{ui:se_tool}}: {{name}} {{args}}</summary><pre class="se-pre">{{full}}</pre>{{result}}</details>
+<details class="se-tool"><summary>{{label}}</summary><pre class="se-pre">{{full}}</pre>{{result}}</details>
 <!--/part-->
 <!--part:tool_result-->
 <div class="se-role">{{ui:se_tool_result}}</div><pre class="se-pre">{{result}}</pre>
@@ -255,7 +274,10 @@
 <div class="se-grades"><div class="se-panel-head">{{title}}</div>{{items}}</div>
 <!--/part-->
 <!--part:grade_item-->
-<div class="se-grade"><div class="se-grade-line">{{chip}} <span>{{text}}</span></div><div class="se-reason">{{reason}}</div></div>
+<details class="se-grade"{{open_attr}}><summary class="se-grade-line">{{chip}} <span>{{text}}</span></summary><div class="se-reason">{{reason}}</div></details>
+<!--/part-->
+<!--part:grade_item_plain-->
+<div class="se-grade"><div class="se-grade-line">{{chip}} <span>{{text}}</span></div></div>
 <!--/part-->
 <!--part:notes-->
 <section class="card" id="se-notes"><div class="lbl">{{ui:se_notes_title}}</div><ul>{{items}}</ul></section>

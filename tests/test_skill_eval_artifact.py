@@ -922,6 +922,66 @@ class Part2EasierToReadTests(unittest.TestCase):
         self.assertIn(".se-msg.user { align-self: flex-end;", page)
         self.assertIn(".se-tools { align-self: flex-start;", page)
 
+    def test_no_folder_paths_in_glob_grep_or_bash_call_summaries(self):
+        transcript = "\n".join([
+            "# Transcript", "",
+            "## Prompt", "", "Check paths.", "",
+            "## Tool call: Glob", "", '```json\n{"pattern": "C:/Users/nataphan/dev-flow/skills/dev-flow/rules.md"}\n```', "",
+            "## Tool result", "", "```\nrules.md\n```", "",
+            "## Tool call: Glob", "", '```json\n{"pattern": "C:\\\\Users\\\\nataphan\\\\work\\\\readme-typo-fix\\\\**"}\n```', "",
+            "## Tool result", "", "```\nok\n```", "",
+            "## Tool call: Glob", "", '```json\n{"pattern": "/home/alice/projects/app/src/*.py"}\n```', "",
+            "## Tool result", "", "```\nok\n```", "",
+            "## Tool call: Grep", "", '```json\n{"pattern": "C:/Users/nataphan/secret/config.yml", "path": "/var/app/src"}\n```', "",
+            "## Tool result", "", "```\nok\n```", "",
+            "## Tool call: Bash", "", '```json\n{"command": "python /home/alice/secret/run.py C:\\\\Users\\\\nataphan\\\\work\\\\in.json"}\n```', "",
+            "## Tool result", "", "```\nok\n```", "",
+            "## Assistant", "", "Done.", "",
+        ])
+        with Workspace() as ws:
+            (ws.root / "eval-1" / "new" / "run-1" / "transcript.md").write_text(transcript, encoding="utf-8")
+            (ws.root / "eval-1" / "new" / "run-1" / "grading.json").write_text(
+                json.dumps({"expectations": [{"text": "ok", "passed": True, "evidence": "ok"}]}), encoding="utf-8")
+            out = ws.root / "o.html"
+            self.assertEqual(run("render", str(ws.json), "-o", str(out))[0], 0)
+            page = out.read_text(encoding="utf-8")
+        case1 = page.split('id="case-1"', 1)[1].split('id="case-2"', 1)[0]
+        new_run1 = case1.split("New version", 1)[1].split('<details class="se-run"', 1)[1].split('</details>\n<details class="se-run"', 1)[0]
+        tool_sums = re.findall(r'<details class="se-tool"><summary>(.*?)</summary>', new_run1)
+        joined = "\n".join(tool_sums)
+        self.assertIn("Find files (rules.md)", joined)
+        self.assertIn("Find files (readme-typo-fix/**)", joined)
+        self.assertIn("Find files (src/*.py)", joined)
+        for leak in ("Users", "nataphan", "/home/alice", "/var/app", "C:/", "C:\\"):
+            self.assertNotIn(leak, joined, f"folder path leaked into tool summary: {joined}")
+
+    def test_truncated_write_tool_args_still_show_filename(self):
+        truncated = '{"file_path": "outputs/devbench-commands-check.md", "content": "' + ("x" * 200)
+        transcript = "\n".join([
+            "# Transcript", "",
+            "## Prompt", "", "Write file.", "",
+            "## Tool call: Write", "", f"```json\n{truncated}\n```", "",
+            "## Tool result", "", "```\nok\n```", "",
+            "## Assistant", "", "Done.", "",
+        ])
+        with Workspace() as ws:
+            (ws.root / "eval-1" / "new" / "run-1" / "transcript.md").write_text(transcript, encoding="utf-8")
+            (ws.root / "eval-1" / "new" / "run-1" / "grading.json").write_text(
+                json.dumps({"expectations": [{"text": "ok", "passed": True, "evidence": "ok"}]}), encoding="utf-8")
+            out = ws.root / "o.html"
+            self.assertEqual(run("render", str(ws.json), "-o", str(out))[0], 0)
+            page = out.read_text(encoding="utf-8")
+        self.assertIn("Write devbench-commands-check.md", page)
+        self.assertIn("เขียนไฟล์ devbench-commands-check.md", page)
+
+    def test_grade_line_keeps_badge_column_and_does_not_wrap_text_below_badge(self):
+        with Workspace() as ws:
+            out = ws.root / "o.html"
+            self.assertEqual(run("render", str(ws.json), "-o", str(out))[0], 0)
+            page = out.read_text(encoding="utf-8")
+        self.assertIn(".se-grade-line { display: flex; flex-wrap: nowrap;", page)
+        self.assertIn(".se-grade-line .badge { flex: none; }", page)
+
 
 if __name__ == "__main__":
     unittest.main()

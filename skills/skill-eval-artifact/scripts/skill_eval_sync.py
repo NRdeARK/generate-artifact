@@ -545,6 +545,50 @@ def _parse_tool_args(args):
     return data if isinstance(data, dict) else {}
 
 
+def _extract_arg(args, data, *keys):
+    """Get a string field from parsed JSON `data`, falling back to raw `args` text when JSON is truncated."""
+    for k in keys:
+        v = data.get(k)
+        if isinstance(v, str) and v.strip():
+            return v
+    if isinstance(args, str) and args:
+        for k in keys:
+            m = re.search(rf'"{re.escape(k)}"\s*:\s*"((?:\\.|[^"\\])*)"', args)
+            if m:
+                raw_val = m.group(1)
+                try:
+                    val = json.loads(f'"{raw_val}"')
+                except ValueError:
+                    val = raw_val
+                if isinstance(val, str) and val.strip():
+                    return val
+    return ""
+
+
+_WIN_ABS_PATH_RE = re.compile(r"""[A-Za-z]:[\\/][^\s"'`]+""")
+_POSIX_ABS_PATH_RE = re.compile(r"""(?<![\w:.-])/(?:[^\s"'`/]+/)+[^\s"'`/]+""")
+_DRIVE_RE = re.compile(r"^[A-Za-z]:$")
+
+
+def _clean_glob_pattern(pat):
+    """Strip folder prefixes from a glob/path pattern, keeping only the filename or final parent/wildcard."""
+    parts = [p for p in re.split(r"[\\/]+", str(pat).strip()) if p and not _DRIVE_RE.match(p)]
+    if not parts:
+        return ""
+    if len(parts) == 1:
+        return parts[0]
+    last, prev = parts[-1], parts[-2]
+    if any(ch in last for ch in "*?[") or prev == "**":
+        return f"{prev}/{last}"
+    return last
+
+
+def _strip_embedded_paths(text):
+    """Replace any embedded absolute Windows or POSIX paths in a summary line with their filename/pattern."""
+    text = _WIN_ABS_PATH_RE.sub(lambda m: _clean_glob_pattern(m.group(0)), str(text))
+    return _POSIX_ABS_PATH_RE.sub(lambda m: _clean_glob_pattern(m.group(0)), text)
+
+
 def tool_category(name):
     """(key, en_label, th_label) for grouping consecutive tool calls."""
     raw = (name or "").strip()
@@ -575,9 +619,9 @@ def tool_plain_label(name, args):
     """(en_label, th_label) in plain words: description if present, else MCP server+tool, else verb + file name."""
     raw = (name or "").strip()
     data = _parse_tool_args(args)
-    desc = data.get("description")
-    if isinstance(desc, str) and desc.strip():
-        short = _clip(desc.strip(), 100)
+    desc = _extract_arg(args, data, "description")
+    if desc:
+        short = _clip(_strip_embedded_paths(desc.strip()), 100)
         return short, short
     m = _MCP_RE.match(raw)
     if m:
@@ -585,36 +629,36 @@ def tool_plain_label(name, args):
         return label, label
     low = raw.lower()
     if low == "read":
-        fname = _basename(data.get("file_path") or data.get("path"))
+        fname = _basename(_extract_arg(args, data, "file_path", "path"))
         return (f"Read {fname}", f"อ่านไฟล์ {fname}") if fname else ("Read file", "อ่านไฟล์")
     if low == "write":
-        fname = _basename(data.get("file_path") or data.get("path"))
+        fname = _basename(_extract_arg(args, data, "file_path", "path"))
         return (f"Write {fname}", f"เขียนไฟล์ {fname}") if fname else ("Write file", "เขียนไฟล์")
     if low in ("edit", "multiedit", "notebookedit"):
-        fname = _basename(data.get("file_path") or data.get("path"))
+        fname = _basename(_extract_arg(args, data, "file_path", "path"))
         return (f"Edit {fname}", f"แก้ไฟล์ {fname}") if fname else ("Edit file", "แก้ไฟล์")
     if low == "glob":
-        pat = data.get("pattern")
-        if isinstance(pat, str) and pat.strip():
-            short = _clip(pat.strip(), 50)
+        pat = _extract_arg(args, data, "pattern")
+        if pat:
+            short = _clip(_clean_glob_pattern(pat), 50)
             return f"Find files ({short})", f"ค้นหาไฟล์ ({short})"
         return "Find files", "ค้นหาไฟล์"
     if low == "grep":
-        pat = data.get("pattern")
-        if isinstance(pat, str) and pat.strip():
-            short = _clip(pat.strip(), 50)
+        pat = _extract_arg(args, data, "pattern")
+        if pat:
+            short = _clip(_strip_embedded_paths(pat.strip()), 50)
             return f'Search "{short}"', f'ค้นหา "{short}"'
         return "Search text", "ค้นหาข้อความ"
     if low == "bash":
-        cmd = data.get("command")
-        if isinstance(cmd, str) and cmd.strip():
-            short = _clip(cmd.strip(), 60)
+        cmd = _extract_arg(args, data, "command")
+        if cmd:
+            short = _clip(_strip_embedded_paths(cmd.strip()), 60)
             return f"Run: {short}", f"รันคำสั่ง: {short}"
         return "Run command", "รันคำสั่ง"
     if low in ("websearch", "webfetch"):
-        q = data.get("query") or data.get("url")
-        if isinstance(q, str) and q.strip():
-            short = _clip(q.strip(), 60)
+        q = _extract_arg(args, data, "query", "url")
+        if q:
+            short = _clip(_strip_embedded_paths(q.strip()), 60)
             return f"Web: {short}", f"ค้นเว็บ: {short}"
         return "Web lookup", "ค้นเว็บ"
     if raw:

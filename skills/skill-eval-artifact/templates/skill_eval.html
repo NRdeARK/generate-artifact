@@ -81,12 +81,14 @@
 .se-grade { display: flex; flex-direction: column; gap: 2px; padding: 6px 10px; border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: 6px; background: var(--surface-alt); margin: 2px 0 4px 16px; font-size: 13px; }
 .se-grades .se-grade { border: none; border-top: 1px solid var(--border); border-radius: 0; background: transparent; margin: 0; padding: 6px 0 2px; }
 .se-grades .se-panel-head + .se-grade { border-top: none; padding-top: 2px; }
-.se-grade-line { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; font-weight: 400; }
+.se-grade-line { display: flex; flex-wrap: nowrap; gap: 8px; align-items: baseline; font-weight: 400; }
+.se-grade-line .badge { flex: none; }
+.se-grade-line > span:last-child { min-width: 0; flex: 1 1 0; overflow-wrap: anywhere; }
 details.se-grade > summary.se-grade-line { list-style: none; cursor: pointer; }
 details.se-grade > summary.se-grade-line::-webkit-details-marker { display: none; }
-details.se-grade > summary.se-grade-line::before { content: "\25B8"; color: var(--fg-muted); font-size: 11px; flex: none; }
+details.se-grade > summary.se-grade-line::before { content: "\25B8"; color: var(--fg-muted); font-size: 11px; flex: none; width: 10px; }
 details.se-grade[open] > summary.se-grade-line::before { content: "\25BE"; }
-.se-reason { color: var(--fg-muted); margin-top: 4px; padding-left: 16px; }
+.se-reason { color: var(--fg-muted); margin-top: 4px; padding-left: 18px; }
 @media (max-width: 760px) {
   .se-chat { padding: 10px 12px; gap: 10px; }
   .se-msg { max-width: 94%; padding: 8px 12px; }

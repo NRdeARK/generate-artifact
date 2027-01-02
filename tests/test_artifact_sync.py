@@ -239,8 +239,8 @@ class RenderTests(FixtureCase):
         refs = self.outside_refs(text)
         self.assertTrue(refs)
         self.assertEqual({urlparse(r).hostname for r in refs}, {"fonts.googleapis.com"})
-        self.assertIn("family=Mitr:wght@500", refs[0])
-        self.assertIn("family=Anuphan:wght@400;500;600", refs[0])
+        self.assertRegex(refs[0], r"[?&]family=Mitr:wght@500(?:&|$)")
+        self.assertRegex(refs[0], r"[?&]family=Anuphan:wght@400;500;600(?:&|$)")
         self.assertNotIn("@font-face", text)
 
     def test_local_render_embeds_every_theme_font(self):
@@ -2609,10 +2609,18 @@ class TemplateHygieneTests(unittest.TestCase):
             self.assertIn("var(--font-body)", joined, f"{selector} must use var(--font-body)")
             self.assertNotIn("var(--font-display)", joined, f"{selector} must not use var(--font-display)")
         # F3: badges, marks and labels explicitly set var(--font-body) so they never inherit Mitr 500 + faux bold
-        for css, selector in ((base_css, r"\.badge"), (base_css, r"\.lbl"), (kit_css, r"\.mark")):
+        for css, selector in (
+            (base_css, r"\.badge"), (base_css, r"\.lbl"), (base_css, r"\.st"),
+            (kit_css, r"\.mark"), (signoff_css, r"\.so-pill"), (signoff_css, r"\.so-tag"),
+        ):
             matches = re.findall(rf"(?:^|\n){selector}\s*\{{[^}}]+\}}", css)
             self.assertTrue(matches, f"{selector} rule not found")
             self.assertIn("var(--font-body)", " ".join(matches), f"{selector} must explicitly set var(--font-body)")
+        # N1: h3.up-subphase uses Mitr (500 only) and must override .up-subphase's 600
+        upgrade_css = (REPO / "skills" / "upgrade-artifact" / "templates" / "upgrade.css").read_text(encoding="utf-8")
+        sub_h3 = re.findall(r"(?:^|\n)h3\.up-subphase\s*\{[^}]+\}", upgrade_css)
+        self.assertTrue(sub_h3)
+        self.assertIn("font-weight: 500", " ".join(sub_h3))
 
     def test_manifests_are_valid_json(self):
         claude_plugin = json.loads((REPO / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))

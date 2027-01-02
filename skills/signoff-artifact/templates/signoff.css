@@ -16,11 +16,11 @@
 .so-title { font-size: 44px; font-weight: 500; letter-spacing: -0.02em; line-height: 1.12; max-width: 30ch; }
 .so-verdict-row { display: flex; gap: 10px; align-items: center; }
 .so-brief { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px 40px; margin-top: 6px; }
-.so-lead { font-family: var(--font-display); font-size: 21px; line-height: 1.45; margin: 0; max-width: 40ch; }
+.so-lead { font-family: var(--font-body); font-size: 18px; font-weight: 500; line-height: 1.5; margin: 0; max-width: 44ch; }
 .so-meta { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 13px; color: var(--fg-muted); }
 
 /* status pills: a small shape plus the word. Shape differs per status, so colour is never the only cue. */
-.so-pill { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 600; padding: 2px 11px 2px 9px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--fg); white-space: nowrap; }
+.so-pill { display: inline-flex; align-items: center; gap: 7px; font-family: var(--font-body); font-size: 12px; font-weight: 600; padding: 2px 11px 2px 9px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--fg); white-space: nowrap; }
 .so-pill.big { font-size: 13px; padding: 4px 14px 4px 11px; }
 .so-pill::before { content: ""; display: inline-block; width: 7px; height: 7px; flex: none; background: var(--fg-muted); border-radius: 50%; }
 .so-pill.pass { background: var(--pass-bg); border-color: transparent; color: var(--pass-fg); }
@@ -68,7 +68,7 @@
 .so-uc-head h2 { font-size: 26px; }
 .so-ucid { font-family: var(--font-body); font-size: 12px; font-weight: 600; letter-spacing: 0.06em; padding: 3px 9px; border-radius: 4px; background: var(--surface-alt); color: var(--fg-muted); vertical-align: middle; margin-right: 4px; }
 .so-tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 0; }
-.so-tag { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; padding: 2px 9px 2px 7px; border-radius: 4px; border: 1px solid var(--border); background: var(--surface); color: var(--fg-muted); white-space: nowrap; }
+.so-tag { display: inline-flex; align-items: center; gap: 6px; font-family: var(--font-body); font-size: 11px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; padding: 2px 9px 2px 7px; border-radius: 4px; border: 1px solid var(--border); background: var(--surface); color: var(--fg-muted); white-space: nowrap; }
 .so-tag::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--fg-muted); }
 .so-tag.good::before { background: var(--pass-bd); }
 .so-tag.bad::before { background: var(--block-bd); border-radius: 1px; }

@@ -3,7 +3,7 @@
 .so-page .tab-section { display: flex; flex-direction: column; gap: 40px; }
 .so-page .tab-section:not(.active) { display: none; }
 .so-lbl { display: block; font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--fg-muted); margin-bottom: 4px; }
-.so-h2 { font-size: 28px; font-weight: 600; letter-spacing: -0.01em; }
+.so-h2 { font-size: 28px; font-weight: 500; letter-spacing: -0.01em; }
 .so-intro { color: var(--fg-muted); max-width: 70ch; margin: 6px 0 18px; font-size: 15px; }
 .so-section { display: flex; flex-direction: column; gap: 2px; }
 .so-body { font-size: 15px; line-height: 1.65; max-width: 70ch; }
@@ -13,14 +13,14 @@
 /* hero */
 .so-hero { display: flex; flex-direction: column; gap: 14px; padding: 8px 0 8px; border-bottom: 1px solid var(--border); padding-bottom: 32px; }
 .so-eyebrow { font-size: 12px; color: var(--fg-muted); letter-spacing: 0.02em; }
-.so-title { font-size: 44px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.12; max-width: 30ch; }
+.so-title { font-size: 44px; font-weight: 500; letter-spacing: -0.02em; line-height: 1.12; max-width: 30ch; }
 .so-verdict-row { display: flex; gap: 10px; align-items: center; }
 .so-brief { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px 40px; margin-top: 6px; }
-.so-lead { font-family: var(--font-display); font-size: 21px; line-height: 1.45; margin: 0; max-width: 40ch; }
+.so-lead { font-family: var(--font-body); font-size: 18px; font-weight: 500; line-height: 1.5; margin: 0; max-width: 44ch; }
 .so-meta { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 13px; color: var(--fg-muted); }
 
 /* status pills: a small shape plus the word. Shape differs per status, so colour is never the only cue. */
-.so-pill { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 600; padding: 2px 11px 2px 9px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--fg); white-space: nowrap; }
+.so-pill { display: inline-flex; align-items: center; gap: 7px; font-family: var(--font-body); font-size: 12px; font-weight: 600; padding: 2px 11px 2px 9px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--fg); white-space: nowrap; }
 .so-pill.big { font-size: 13px; padding: 4px 14px 4px 11px; }
 .so-pill::before { content: ""; display: inline-block; width: 7px; height: 7px; flex: none; background: var(--fg-muted); border-radius: 50%; }
 .so-pill.pass { background: var(--pass-bg); border-color: transparent; color: var(--pass-fg); }
@@ -34,7 +34,7 @@
 .so-repos { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; }
 .so-repo { display: flex; flex-direction: column; gap: 10px; padding: 22px; }
 .so-repo header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
-.so-repo h3 { font-size: 21px; font-weight: 600; }
+.so-repo h3 { font-size: 21px; font-weight: 500; }
 .so-branch { color: var(--fg-muted); font-size: 12px; }
 .so-areas { margin: 0; padding-left: 18px; font-size: 14px; display: flex; flex-direction: column; gap: 4px; }
 .so-areas li::marker { color: var(--accent); }
@@ -68,7 +68,7 @@
 .so-uc-head h2 { font-size: 26px; }
 .so-ucid { font-family: var(--font-body); font-size: 12px; font-weight: 600; letter-spacing: 0.06em; padding: 3px 9px; border-radius: 4px; background: var(--surface-alt); color: var(--fg-muted); vertical-align: middle; margin-right: 4px; }
 .so-tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 0; }
-.so-tag { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; padding: 2px 9px 2px 7px; border-radius: 4px; border: 1px solid var(--border); background: var(--surface); color: var(--fg-muted); white-space: nowrap; }
+.so-tag { display: inline-flex; align-items: center; gap: 6px; font-family: var(--font-body); font-size: 11px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; padding: 2px 9px 2px 7px; border-radius: 4px; border: 1px solid var(--border); background: var(--surface); color: var(--fg-muted); white-space: nowrap; }
 .so-tag::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--fg-muted); }
 .so-tag.good::before { background: var(--pass-bd); }
 .so-tag.bad::before { background: var(--block-bd); border-radius: 1px; }
@@ -78,7 +78,7 @@
 .so-scn.bad { border-left-color: var(--block-bd); }
 .so-scn.edge { border-left-color: var(--concern-bd); }
 .so-scn header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
-.so-scn h3 { font-size: 19px; font-weight: 600; }
+.so-scn h3 { font-size: 19px; font-weight: 500; }
 
 /* step-by-step e2e walkthrough */
 .so-walk { display: flex; flex-direction: column; gap: 8px; }

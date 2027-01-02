@@ -65,7 +65,7 @@
 .up-node:focus-visible, .up-tag:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
 .up-panel { padding: 20px 24px; scroll-margin-top: calc(var(--header-h, 0px) + 12px); }
 .up-panel + .up-panel { margin-top: 12px; }
-.up-panel h3 { font-size: 20px; font-weight: 600; }
+.up-panel h3 { font-size: 20px; font-weight: 500; }
 .up-panel > details { font-size: 13px; }
 .up-role { margin: 4px 0 0; font-size: 15px; color: var(--fg-muted); }
 .up-panels .up-rows > div { grid-template-columns: 200px minmax(0, 1fr); }
@@ -78,12 +78,12 @@
 .up-step { padding: 20px 24px; }
 .up-step, .up-steps .kit-section { scroll-margin-top: calc(var(--header-h, 0px) + 12px); }
 .up-step header { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
-.up-step h3 { font-size: 20px; font-weight: 600; }
+.up-step h3 { font-size: 20px; font-weight: 500; }
 .up-step h4 { margin: 16px 0 4px; font-size: 15px; font-weight: 600; }
 .up-phase-head:not(:first-child) { margin-top: 28px; }
 .up-phase-head h2 { font-size: 26px; }
 .up-subphase { font-size: 15px; font-weight: 600; }
-h3.up-subphase { margin: 4px 0 -8px; font-size: 18px; }
+h3.up-subphase { margin: 4px 0 -8px; font-size: 18px; font-weight: 500; }
 .side .up-subphase { margin: 6px 0 0 6px; font-size: 12px; color: var(--fg-muted); }
 .up-step ol { margin: 0; padding-left: 22px; max-width: 760px; font-size: 15px; line-height: 1.6; }
 .up-step li { margin: 4px 0; }

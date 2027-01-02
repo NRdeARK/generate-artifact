@@ -85,9 +85,9 @@ Per UC (Main first, then Affected):
 ### Theme: separate layer from templates
 - Templates contain **structure only** and use CSS variables (`--bg`, `--fg`, `--accent`, `--font-display`, `--font-body`, status colors `--unchanged/--changed/--new/--removed/--deferred`…). They contain no hard-coded colors or fonts.
 - Themes are swappable token files (`themes/<name>.css` or `.json`). Changing the theme never touches a template, and changing a template never touches the theme.
-- **Default theme: Anthropic**: Ivory `#FAF9F5` ground, Slate `#141413` text, Clay `#D97757` accent, serif display over sans body. Status colors are tuned to stay distinguishable on Ivory (they differ in lightness, not hue alone).
+- **Default theme: Anthropic**: Ivory `#FAF9F5` ground, Slate `#141413` text, Clay `#D97757` accent, Mitr display over Anuphan body. Status colors are tuned to stay distinguishable on Ivory (they differ in lightness, not hue alone).
 - Diagrams made with `diagram-design` take their colors from the same theme tokens (via a diagram-design client profile).
-- **Thai font fallback** in every theme: Latin fonts don't cover Thai, so the stacks need a Thai face (e.g. IBM Plex Sans Thai / Noto Sans Thai / Noto Serif Thai).
+- **Thai font fallback** in every theme: Mitr and Anuphan cover both Thai and Latin; if a custom theme uses a Latin-only face, the stack needs a Thai fallback.
 
 ### i18n: EN master, TH translated
 - Two layers of text:

@@ -1,7 +1,7 @@
 /* Structure only. Every color and font comes from a theme file. */
 * { box-sizing: border-box; }
 body { overflow-x: clip; margin: 0; background: var(--bg); color: var(--fg); font-family: var(--font-body); font-size: 14px; line-height: 1.55; }
-h1, h2, h3 { font-family: var(--font-display); margin: 0; line-height: 1.25; }
+h1, h2, h3 { font-family: var(--font-display); font-weight: 500; margin: 0; line-height: 1.25; }
 a { color: var(--link); }
 code { font-family: var(--font-mono); font-size: 12px; overflow-wrap: anywhere; }
 svg, img { max-width: 100%; }
@@ -16,7 +16,7 @@ html[lang="th"] [data-l="en"], html[lang="en"] [data-l="th"] { display: none; }
 
 .top { position: sticky; top: 0; z-index: 10; transition: transform 0.2s ease; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 24px; padding: 10px 32px; background: var(--surface); border-bottom: 1px solid var(--border); }
 .brand { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
-.project { font-family: var(--font-display); font-size: 20px; }
+.project { font-family: var(--font-display); font-size: 20px; font-weight: 500; }
 .nav { display: flex; align-items: center; gap: 8px; overflow-x: auto; padding: 4px 2px; }
 .nav-group { display: flex; align-items: center; gap: 6px; }
 .nav-group-label { font-size: 10px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--fg-muted); padding: 0 4px; }
@@ -98,7 +98,7 @@ html.viewer-open { overflow: hidden; }
 
 /* tab 1 */
 .banner { border: 2px solid var(--fg); border-radius: 6px; padding: 10px 16px; margin: 8px 0; background: var(--surface); }
-.banner p { margin: 2px 0 0; font-family: var(--font-display); font-size: 18px; }
+.banner p { margin: 2px 0 0; font-family: var(--font-display); font-weight: 500; font-size: 18px; }
 .pill.main { background: var(--chosen-bg); color: var(--chosen-fg); }
 .pill.affected { background: var(--surface); color: var(--changed-fg); border: 1px dashed var(--changed-bd); }
 .uc-table td:nth-child(1), .uc-table td:nth-child(2), .uc-table td:nth-child(5) { white-space: nowrap; }
@@ -188,7 +188,7 @@ body.print .expand, body.print .viewer { display: none; }
 .blk .kind { font-family: var(--font-body); font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; padding: 2px 8px; border-radius: 4px; background: var(--surface-alt); color: var(--fg-muted); vertical-align: middle; }
 .oneline { margin: 8px 0 0; }
 .oneline .lbl { display: block; }
-.oneline { font-family: var(--font-display); font-size: 24px; line-height: 1.35; }
+.oneline { font-family: var(--font-display); font-weight: 500; font-size: 24px; line-height: 1.35; }
 .plain-card { display: grid; gap: 0; margin: 10px 0; max-width: 70ch; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-alt); }
 .plain-card > div { display: grid; grid-template-columns: 8.5rem 1fr; gap: 12px; padding: 8px 12px; }
 .plain-card > div + div { border-top: 1px solid var(--border); }

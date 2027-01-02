@@ -239,21 +239,21 @@ class RenderTests(FixtureCase):
         refs = self.outside_refs(text)
         self.assertTrue(refs)
         self.assertEqual({urlparse(r).hostname for r in refs}, {"fonts.googleapis.com"})
-        for family in ("Source+Serif+4", "Inter", "IBM+Plex+Sans+Thai", "Noto+Serif+Thai"):
+        for family in ("Mitr", "Anuphan"):
             self.assertIn(f"family={family}", refs[0])
         self.assertNotIn("@font-face", text)
 
     def test_local_render_embeds_every_theme_font(self):
         text = self.build()
         self.assertEqual(sorted(embedded_fonts(text)), THEME_FONTS)
-        self.assertEqual(len(THEME_FONTS), 6)
+        self.assertEqual(len(THEME_FONTS), 4)
         self.assertEqual(self.outside_refs(text), [])
 
     def test_google_render_embeds_no_font_data_and_both_keep_system_fallbacks(self):
         for extra, embeds in (((), True), (("--fonts", "google"), False)):
             text = self.build(*extra)
             self.assertEqual("data:font" in text, embeds)
-            self.assertRegex(text, r'--font-display:[^;]*"Leelawadee UI", Tahoma, Georgia')
+            self.assertRegex(text, r'--font-display:[^;]*"Leelawadee UI", Tahoma, system-ui')
             self.assertRegex(text, r'--font-body:[^;]*Tahoma, system-ui[^;]*"Segoe UI"')
 
     def test_unmarked_local_font_in_a_custom_theme_is_embedded_in_both_modes(self):
@@ -2575,7 +2575,7 @@ class TemplateHygieneTests(unittest.TestCase):
         offenders = []
         for path in [*(SKILL / "templates").iterdir(), *(SHARED / "templates").iterdir()]:
             text = path.read_text(encoding="utf-8")
-            for pattern in (r"#[0-9a-fA-F]{3,8}\b", r"\brgba?\(", r"(?i)font-family:(?!\s*var\()", r"(?i)\b(inter|georgia|arial|helvetica|segoe|serif)\b"):
+            for pattern in (r"#[0-9a-fA-F]{3,8}\b", r"\brgba?\(", r"(?i)font-family:(?!\s*var\()", r"(?i)\b(inter|mitr|anuphan|georgia|arial|helvetica|segoe|serif)\b"):
                 offenders += [f"{path.name}: {m.group(0)}" for m in re.finditer(pattern, text)]
         self.assertEqual(offenders, [])
 
@@ -2602,7 +2602,7 @@ def hex_rgb(hex_color):
 class SharedLayoutTests(unittest.TestCase):
     def test_migrated_assets_live_only_in_shared(self):
         for rel in ("themes/anthropic.css", "templates/_standalone.html", "templates/_parts.html", "templates/base.css",
-                    "templates/base.js", "i18n/en.json", "i18n/th.json", "themes/fonts/inter.woff2"):
+                    "templates/base.js", "i18n/en.json", "i18n/th.json", "themes/fonts/anuphan-latin.woff2"):
             self.assertTrue((SHARED / rel).is_file(), rel)
             self.assertFalse((SKILL / rel).exists(), f"duplicate left under the skill: {rel}")
         self.assertTrue((SHARED / "artifact_core.py").is_file())

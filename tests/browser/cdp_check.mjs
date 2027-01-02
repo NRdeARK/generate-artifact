@@ -616,7 +616,7 @@ async function main() {
     const thai = draw("\\u0e01\\u0e02\\u0e04\\u0e07\\u0e08\\u0e09"), tofu = draw("\\uFFFF\\uFFFF\\uFFFF\\uFFFF\\uFFFF\\uFFFF");
     let ink = 0, diff = 0;
     for (let i = 0; i < thai.px.length; i += 4) { if (thai.px[i + 3] > 0) ink++; if (thai.px[i] !== tofu.px[i] || thai.px[i + 3] !== tofu.px[i + 3]) diff++; }
-    const web = ["IBM Plex Sans Thai", "Noto Serif Thai"].map((f) => f + ":" + document.fonts.check('16px "' + f + '"')).join(",");
+    const web = ["Mitr", "Anuphan"].map((f) => f + ":" + document.fonts.check('16px "' + f + '"')).join(",");
     return { ink, diff, thaiWidth: thai.w, tofuWidth: tofu.w, webFonts: web, lang: document.documentElement.lang };
   })()`;
   const TABS_FIT = `[...document.querySelectorAll(".tab")].filter((t) => t.scrollWidth > t.clientWidth + 1).map((t) => t.textContent.trim())`;

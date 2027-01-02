@@ -616,8 +616,10 @@ async function main() {
     const thai = draw("\\u0e01\\u0e02\\u0e04\\u0e07\\u0e08\\u0e09"), tofu = draw("\\uFFFF\\uFFFF\\uFFFF\\uFFFF\\uFFFF\\uFFFF");
     let ink = 0, diff = 0;
     for (let i = 0; i < thai.px.length; i += 4) { if (thai.px[i + 3] > 0) ink++; if (thai.px[i] !== tofu.px[i] || thai.px[i + 3] !== tofu.px[i + 3]) diff++; }
-    const web = ["Mitr", "Anuphan"].map((f) => f + ":" + document.fonts.check('16px "' + f + '"')).join(",");
-    return { ink, diff, thaiWidth: thai.w, tofuWidth: tofu.w, webFonts: web, lang: document.documentElement.lang };
+    const loaded = [...document.fonts].filter((f) => f.status === "loaded").map((f) => f.family.replace(/^["']|["']$/g, ""));
+    const hasMitr = loaded.includes("Mitr"), hasAnuphan = loaded.includes("Anuphan");
+    const web = ["Mitr", "Anuphan"].map((f) => f + ":" + loaded.includes(f)).join(",");
+    return { ink, diff, thaiWidth: thai.w, tofuWidth: tofu.w, webFonts: web, hasMitr, hasAnuphan, lang: document.documentElement.lang };
   })()`;
   const TABS_FIT = `[...document.querySelectorAll(".tab")].filter((t) => t.scrollWidth > t.clientWidth + 1).map((t) => t.textContent.trim())`;
   for (const kind of ["desktop", "phone"]) {
@@ -626,7 +628,7 @@ async function main() {
     await ev(`act().querySelectorAll("details").forEach((d) => { d.open = true; })`);
     await sleep(200);
     const g = await ev(GLYPHS);
-    record(`thai.glyphs_render_${kind}`, g.lang === "th" && g.ink > 50 && g.diff > 200 && Math.abs(g.thaiWidth - g.tofuWidth) > 0.5, `ink=${g.ink} differs-from-tofu=${g.diff} width ${g.thaiWidth.toFixed(1)} vs tofu ${g.tofuWidth.toFixed(1)}; web fonts loaded: ${g.webFonts}`);
+    record(`thai.glyphs_render_${kind}`, g.lang === "th" && g.hasMitr && g.hasAnuphan && g.ink > 50 && g.diff > 200 && Math.abs(g.thaiWidth - g.tofuWidth) > 0.5, `ink=${g.ink} differs-from-tofu=${g.diff} width ${g.thaiWidth.toFixed(1)} vs tofu ${g.tofuWidth.toFixed(1)}; web fonts loaded: ${g.webFonts}`);
     await screenshot(`thai-${kind}-tab5-data-dictionary`, "#CMP-DB .dictionary");
     await screenshot(`thai-${kind}-tab5-files-list`, "#CMP-DB .files");
     for (const page of PAGES) {

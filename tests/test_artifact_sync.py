@@ -239,8 +239,8 @@ class RenderTests(FixtureCase):
         refs = self.outside_refs(text)
         self.assertTrue(refs)
         self.assertEqual({urlparse(r).hostname for r in refs}, {"fonts.googleapis.com"})
-        for family in ("Mitr", "Anuphan"):
-            self.assertIn(f"family={family}", refs[0])
+        self.assertIn("family=Mitr:wght@500", refs[0])
+        self.assertIn("family=Anuphan:wght@400;500;600", refs[0])
         self.assertNotIn("@font-face", text)
 
     def test_local_render_embeds_every_theme_font(self):
@@ -248,13 +248,31 @@ class RenderTests(FixtureCase):
         self.assertEqual(sorted(embedded_fonts(text)), THEME_FONTS)
         self.assertEqual(len(THEME_FONTS), 4)
         self.assertEqual(self.outside_refs(text), [])
+        thai_range = "U+02D7, U+0303, U+0331, U+0E01-0E5B, U+200C-200D, U+25CC"
+        expected = [
+            ("Mitr", "500", "mitr-latin.woff2", None),
+            ("Mitr", "500", "mitr-thai.woff2", thai_range),
+            ("Anuphan", "400 600", "anuphan-latin.woff2", None),
+            ("Anuphan", "400 600", "anuphan-thai.woff2", thai_range),
+        ]
+        blocks = re.findall(r"@font-face\s*\{([^}]+)\}", text)
+        self.assertEqual(len(blocks), 4)
+        for block, (family, weight, fname, urange) in zip(blocks, expected):
+            self.assertRegex(block, rf'font-family:\s*"{re.escape(family)}"')
+            self.assertRegex(block, rf"font-weight:\s*{re.escape(weight)}\s*;")
+            b64 = base64.b64encode((SHARED / "themes" / "fonts" / fname).read_bytes()).decode("ascii")
+            self.assertIn(f'url("data:font/woff2;base64,{b64}")', block)
+            if urange:
+                self.assertIn(f"unicode-range: {urange}", block)
+            else:
+                self.assertNotIn("unicode-range", block)
 
     def test_google_render_embeds_no_font_data_and_both_keep_system_fallbacks(self):
         for extra, embeds in (((), True), (("--fonts", "google"), False)):
             text = self.build(*extra)
             self.assertEqual("data:font" in text, embeds)
-            self.assertRegex(text, r'--font-display:[^;]*"Leelawadee UI", Tahoma, system-ui')
-            self.assertRegex(text, r'--font-body:[^;]*Tahoma, system-ui[^;]*"Segoe UI"')
+            self.assertRegex(text, r'--font-display:\s*"Mitr",\s*"Leelawadee UI", Tahoma, system-ui')
+            self.assertRegex(text, r'--font-body:\s*"Anuphan",\s*"Leelawadee UI", Tahoma, system-ui[^;]*"Segoe UI"')
 
     def test_unmarked_local_font_in_a_custom_theme_is_embedded_in_both_modes(self):
         theme = self.theme("@font-face { font-family: X; src: url(fonts/x.woff2); }")
@@ -2578,6 +2596,23 @@ class TemplateHygieneTests(unittest.TestCase):
             for pattern in (r"#[0-9a-fA-F]{3,8}\b", r"\brgba?\(", r"(?i)font-family:(?!\s*var\()", r"(?i)\b(inter|mitr|anuphan|georgia|arial|helvetica|segoe|serif)\b"):
                 offenders += [f"{path.name}: {m.group(0)}" for m in re.finditer(pattern, text)]
         self.assertEqual(offenders, [])
+
+    def test_sentences_and_badges_use_body_font_not_display(self):
+        base_css = (SHARED / "templates" / "base.css").read_text(encoding="utf-8")
+        kit_css = (SHARED / "templates" / "kit.css").read_text(encoding="utf-8")
+        signoff_css = (REPO / "skills" / "signoff-artifact" / "templates" / "signoff.css").read_text(encoding="utf-8")
+        # F2: whole sentences / paragraphs use body font, not display font
+        for css, selector in ((base_css, r"\.banner p"), (base_css, r"\.oneline"), (kit_css, r"\.kit-lead"), (signoff_css, r"\.so-lead")):
+            matches = re.findall(rf"{selector}\s*\{{[^}}]+\}}", css)
+            self.assertTrue(matches, f"{selector} rule not found")
+            joined = " ".join(matches)
+            self.assertIn("var(--font-body)", joined, f"{selector} must use var(--font-body)")
+            self.assertNotIn("var(--font-display)", joined, f"{selector} must not use var(--font-display)")
+        # F3: badges, marks and labels explicitly set var(--font-body) so they never inherit Mitr 500 + faux bold
+        for css, selector in ((base_css, r"\.badge"), (base_css, r"\.lbl"), (kit_css, r"\.mark")):
+            matches = re.findall(rf"(?:^|\n){selector}\s*\{{[^}}]+\}}", css)
+            self.assertTrue(matches, f"{selector} rule not found")
+            self.assertIn("var(--font-body)", " ".join(matches), f"{selector} must explicitly set var(--font-body)")
 
     def test_manifests_are_valid_json(self):
         claude_plugin = json.loads((REPO / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))

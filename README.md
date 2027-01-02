@@ -17,6 +17,10 @@ It ships five skills that share one look:
 
 Each page shows how long each section took, split into work and waiting for approval (`shared/timing.py` records the clock; nothing is estimated; `timing.py hide` leaves the times off a page). It ships HTML templates, a swappable theme (Anthropic by default), EN/TH i18n and a stdlib-only Python script that validates traceability, renders the single page and exports a combined PDF. Publishing goes through a swappable adapter (`claude-ai` for private claude.ai hosting, or `local`); the script never touches the network.
 
+## Unreleased
+
+- **Mitr and Anuphan fonts**: the Anthropic theme now uses Mitr (500) for headings and Anuphan (400–600) for body text across both Thai and Latin, in both `local` (inlined woff2, ~85 KB smaller per page) and `google` modes; monospace stays unchanged.
+
 ## What changed in 0.5.0
 
 - **skill-eval page, readable at a glance**: a table of what the AI can do, now and compared with before, and one plain sentence on whether the skill may be used.
